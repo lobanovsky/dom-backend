@@ -602,3 +602,9 @@ Workflow `.github/workflows/build-and-deploy-backend.yml` запускается
 - `DELETE /api/v1/resident/gate-access/vehicles/{id}` — удалить машину из реестра и связанных заявок.
 - Пакетная заявка и редактирование принимают `vehicle_ids: [id, ...]`. Идентификаторы проверяются по реестру заявителя. В ответе заявки `vehicles` содержит данные связанных автомобилей.
 - Администратор может изменить или удалить общую запись через `PUT`/`DELETE /api/v1/gate-vehicles/{id}`; изменение отображается во всех связанных заявках.
+
+### Заявки жителей в ТСН
+
+Житель отправляет заявку по своему помещению через `POST /api/v1/resident/requests` и читает свои заявки через `GET` списка и карточки `/{id}`. Поля создания: `premises_id`, `description`, `phone`, `channel` (phone, whatsapp, telegram, max), `handle`, `available_from` и `available_to` (HH:MM по Москве), `urgent`. Сервер возвращает номер новой заявки.
+
+Администратор читает очередь через `GET /api/v1/resident-requests` с фильтрами `status`, `urgent`, `building_id`, `q` и `offset`, а карточку с журналом через `GET /api/v1/resident-requests/{id}`. Списки возвращают `items` и `has_more`, по 50 заявок. Смена статуса: `POST /api/v1/resident-requests/{id}/status` с полями `previous_status`, `status`, `comment`. Статусы: `new`, `in_progress`, `done`, `rejected`. Комментарий при отклонении виден жителю. При конфликте текущего статуса сервер отвечает 409.

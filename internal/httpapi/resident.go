@@ -54,12 +54,13 @@ type residentKey struct{}
 const residentCookie = "dom_resident_session"
 
 type residentHandlers struct {
-	store   ResidentStore
-	gate    GateStore
-	options ResidentOptions
-	mu      sync.Mutex
-	limits  map[string]residentLimit
-	dummy   string
+	store    ResidentStore
+	gate     GateStore
+	requests ResidentRequestStore
+	options  ResidentOptions
+	mu       sync.Mutex
+	limits   map[string]residentLimit
+	dummy    string
 }
 type residentLimit struct {
 	count int
@@ -100,6 +101,9 @@ func (h *residentHandlers) register(mux, admin *http.ServeMux) {
 	public.HandleFunc("POST /api/v1/resident/auth/set-password", h.redeem)
 	public.HandleFunc("POST /api/v1/resident/auth/login", h.login)
 	private := http.NewServeMux()
+	if h.requests != nil {
+		registerResidentRequests(private, admin, h.requests)
+	}
 	if h.gate != nil {
 		gateHandlers{h.gate}.registerResident(private)
 	}

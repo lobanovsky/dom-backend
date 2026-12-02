@@ -12,6 +12,7 @@ import (
 type Deps struct {
 	SendHotWaterReport func(context.Context, time.Time, []byte) error
 	Residents          ResidentStore
+	ResidentRequests   ResidentRequestStore
 	Gate               GateStore
 	ResidentOptions    ResidentOptions
 	Auth               *auth.Auth
@@ -101,7 +102,7 @@ func NewRouter(d Deps) http.Handler {
 	api.HandleFunc("GET /api/v1/auth/me", a.me)
 	api.HandleFunc("PUT /api/v1/auth/password", a.changePassword)
 	if d.Residents != nil {
-		h := &residentHandlers{store: d.Residents, options: d.ResidentOptions, gate: d.Gate}
+		h := &residentHandlers{store: d.Residents, options: d.ResidentOptions, gate: d.Gate, requests: d.ResidentRequests}
 		h.register(mux, api)
 	}
 	userHandlers{d.Users, a}.register(api)

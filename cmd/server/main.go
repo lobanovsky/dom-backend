@@ -217,6 +217,7 @@ func run(log *slog.Logger) error {
 		Handler: httpapi.NewRouter(httpapi.Deps{
 			Auth:                 a,
 			Residents:            residents,
+			ResidentRequests:     residents,
 			Gate:                 gate,
 			ResidentOptions:      httpapi.ResidentOptions{BaseURL: residentConfig.BaseURL, MailEnabled: residentConfig.Enabled()},
 			Users:                users,

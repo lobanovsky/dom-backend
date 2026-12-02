@@ -1,0 +1,60 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+
+	"dom-backend/internal/model"
+)
+
+func (s *Residents) CreateRequest(ctx context.Context, person int64, in model.ResidentRequestInput) (int64, error) {
+	var id int64
+	err := s.pool.QueryRow(ctx, `INSERT INTO resident_requests
+		(person_id,premises_id,description,phone,channel,handle,available_from,available_to,urgent)
+		SELECT $1,p.id,$3,$4,$5,$6,NULLIF($7,'')::time,NULLIF($8,'')::time,$9
+		FROM premises p WHERE p.id=$2 AND `+residentOwns+` RETURNING id`,
+		person, in.PremisesID, in.Description, in.Phone, in.Channel, in.Handle, in.AvailableFrom, in.AvailableTo, in.Urgent).Scan(&id)
+	return id, mapErr(err)
+}
+
+func (s *Residents) RequestList(ctx context.Context, f model.ResidentRequestFilter) ([]json.RawMessage, error) {
+	const query = `SELECT (to_jsonb(r)-'person_id') || jsonb_build_object(
+		'address',b.address,'premises_number',p.number,'premises_kind',COALESCE(k.name,p.kind),
+		'author',CASE WHEN $1::bigint=0 THEN concat_ws(' ',pe.last_name,pe.first_name,pe.middle_name) END,
+		'history',CASE WHEN $1=0 AND $2::bigint<>0 THEN (
+			SELECT COALESCE(jsonb_agg(jsonb_build_object('previous_status',e.previous_status,'status',e.status,
+				'comment',e.comment,'created_at',e.created_at,'admin',u.username) ORDER BY e.id),'[]'::jsonb)
+			FROM resident_request_events e JOIN users u ON u.id=e.user_id WHERE e.request_id=r.id
+		) END)
+		FROM resident_requests r JOIN premises p ON p.id=r.premises_id JOIN buildings b ON b.id=p.building_id
+		JOIN persons pe ON pe.id=r.person_id LEFT JOIN premises_kinds k ON k.code=p.kind
+		WHERE ($1=0 OR r.person_id=$1) AND ($2=0 OR r.id=$2)
+		AND ($3::bigint=0 OR b.id=$3)
+		AND ($4='' OR ($4='open' AND r.status IN ('new','in_progress')) OR r.status=$4)
+		AND ($5='' OR r.urgent::text=$5)
+		AND ($6='' OR strpos(lower(concat_ws(' ',r.id,p.number,pe.last_name,pe.first_name,pe.middle_name)),lower($6))>0)
+		ORDER BY CASE WHEN $1=0 THEN r.urgent END DESC,r.id DESC LIMIT $7 OFFSET $8`
+	rows, err := s.pool.Query(ctx, query, f.PersonID, f.ID, f.BuildingID, f.Status, f.Urgent, f.Query, f.Limit, f.Offset)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	defer rows.Close()
+	items := make([]json.RawMessage, 0)
+	for rows.Next() {
+		var item json.RawMessage
+		if err := rows.Scan(&item); err != nil {
+			return nil, mapErr(err)
+		}
+		items = append(items, item)
+	}
+	return items, mapErr(rows.Err())
+}
+
+func (s *Residents) ChangeRequestStatus(ctx context.Context, id, user int64, previous, next, comment string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `WITH changed AS (
+		UPDATE resident_requests SET status=$4,rejection_comment=$5,updated_at=now()
+		WHERE id=$1 AND status=$3 RETURNING id
+	) INSERT INTO resident_request_events(request_id,user_id,previous_status,status,comment)
+	SELECT id,$2,$3,$4,$5 FROM changed`, id, user, previous, next, comment)
+	return tag.RowsAffected() != 0, mapErr(err)
+}

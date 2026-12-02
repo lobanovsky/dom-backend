@@ -605,6 +605,6 @@ Workflow `.github/workflows/build-and-deploy-backend.yml` запускается
 
 ### Заявки жителей в ТСН
 
-Житель отправляет заявку по своему помещению через `POST /api/v1/resident/requests` и читает свои заявки через `GET` списка и карточки `/{id}`. Поля создания: `premises_id`, `description`, `phone`, `channel` (phone, whatsapp, telegram, max, any), `handle`, `available_from` и `available_to` (HH:MM по Москве), `urgent`. Сервер возвращает номер новой заявки.
+Житель отправляет заявку по своему помещению через `POST /api/v1/resident/requests` и читает свои заявки через `GET` списка и карточки `/{id}`. Поля создания: `premises_ids` (один или несколько ID действующих помещений жителя; старое поле `premises_id` также поддерживается), `description`, `phone`, `channel` (phone, whatsapp, telegram, max, any), `handle`, `available_from` и `available_to` (HH:MM по Москве), `urgent`. Сервер возвращает номер новой заявки. Список и карточка включают массив `properties` со всеми помещениями заявки.
 
 Администратор читает очередь через `GET /api/v1/resident-requests` с фильтрами `status`, `urgent`, `building_id`, `q` и `offset`, а карточку с журналом через `GET /api/v1/resident-requests/{id}`. Списки возвращают `items` и `has_more`, по 50 заявок. Смена статуса: `POST /api/v1/resident-requests/{id}/status` с полями `previous_status`, `status`, `comment`. Статусы: `new`, `in_progress`, `done`, `rejected`. Комментарий при отклонении виден жителю. При конфликте текущего статуса сервер отвечает 409.

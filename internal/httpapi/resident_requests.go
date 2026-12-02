@@ -110,7 +110,18 @@ func registerResidentRequests(private, admin *http.ServeMux, s ResidentRequestSt
 			writeError(w, 422, "Выберите способ связи")
 			return
 		}
-		if in.PremisesID < 1 || in.Description == "" || utf8.RuneCountInString(in.Description) > 4000 {
+		if len(in.PremisesIDs) == 0 && in.PremisesID > 0 {
+			in.PremisesIDs = []int64{in.PremisesID}
+		}
+		seen := make(map[int64]bool)
+		for _, id := range in.PremisesIDs {
+			if id < 1 || seen[id] {
+				writeError(w, 422, "Выберите разные помещения из списка")
+				return
+			}
+			seen[id] = true
+		}
+		if len(in.PremisesIDs) == 0 || in.Description == "" || utf8.RuneCountInString(in.Description) > 4000 {
 			writeError(w, 422, "Выберите помещение и укажите описание до 4000 символов")
 			return
 		}

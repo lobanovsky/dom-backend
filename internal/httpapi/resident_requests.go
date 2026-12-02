@@ -28,7 +28,8 @@ func registerResidentRequests(private, admin *http.ServeMux, s ResidentRequestSt
 	list := func(resident, detail bool) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
-			f := model.ResidentRequestFilter{Limit: 51}
+			pageSize := 50
+			f := model.ResidentRequestFilter{Limit: 1}
 			if resident {
 				f.PersonID = residentAccount(r).PersonID
 			}
@@ -49,6 +50,18 @@ func registerResidentRequests(private, admin *http.ServeMux, s ResidentRequestSt
 					f.Offset = n
 				}
 				if !resident {
+					switch q.Get("limit") {
+					case "", "50":
+					case "10":
+						pageSize = 10
+					case "20":
+						pageSize = 20
+					case "100":
+						pageSize = 100
+					default:
+						writeError(w, 400, "Некорректный размер страницы")
+						return
+					}
 					f.Status = q.Get("status")
 					f.Urgent = q.Get("urgent")
 					f.Query = strings.TrimSpace(q.Get("q"))
@@ -67,6 +80,9 @@ func registerResidentRequests(private, admin *http.ServeMux, s ResidentRequestSt
 					}
 				}
 			}
+			if !detail {
+				f.Limit = pageSize + 1
+			}
 			items, err := s.RequestList(r.Context(), f)
 			if err != nil {
 				writeErr(w, err)
@@ -80,9 +96,9 @@ func registerResidentRequests(private, admin *http.ServeMux, s ResidentRequestSt
 				writeJSON(w, 200, items[0])
 				return
 			}
-			more := len(items) > 50
+			more := len(items) > pageSize
 			if more {
-				items = items[:50]
+				items = items[:pageSize]
 			}
 			writeJSON(w, 200, map[string]any{"items": items, "has_more": more})
 		}

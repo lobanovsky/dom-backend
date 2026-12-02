@@ -103,7 +103,7 @@ func registerResidentRequests(private, admin *http.ServeMux, s ResidentRequestSt
 			in.Channel = "phone"
 		}
 		switch in.Channel {
-		case "phone":
+		case "phone", "any":
 			in.Handle = ""
 		case "whatsapp", "telegram", "max":
 		default:

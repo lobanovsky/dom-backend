@@ -256,9 +256,17 @@ func (s *Gate) RestoreRejected(ctx context.Context, user model.User, id int64) (
 	if row.Status != "rejected" && row.Status != "cancelled" && row.Status != "revoked" && row.Status != "approved" {
 		return zero, &Error{ErrConflict, "gate: only rejected access can be restored"}
 	}
-	var eligible, unexpired bool
-	if err = tx.QueryRow(ctx, gateView+`SELECT eligible,(valid_until IS NULL OR valid_until>=`+gateToday+`) FROM gate_view WHERE id=$1`, id).Scan(&eligible, &unexpired); err != nil {
+	var eligible, unexpired, ownershipActive bool
+	err = tx.QueryRow(ctx, gateView+`SELECT v.eligible,(v.valid_until IS NULL OR v.valid_until>=`+gateToday+`),
+		o.person_id=v.person_id AND o.premises_id=v.premises_id AND o.deleted_at IS NULL
+		AND o.valid_from<=`+gateToday+` AND (o.valid_to IS NULL OR o.valid_to>=`+gateToday+`)
+		FROM gate_view v JOIN ownerships o ON o.id=$2 WHERE v.id=$1`,
+		id, row.OwnershipID).Scan(&eligible, &unexpired, &ownershipActive)
+	if err != nil {
 		return zero, mapErr(err)
+	}
+	if !ownershipActive {
+		return zero, invalid("gate: original ownership is no longer active")
 	}
 	if !eligible {
 		return zero, invalid("gate: property is not eligible")

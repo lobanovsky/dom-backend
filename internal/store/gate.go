@@ -54,11 +54,21 @@ func (s *Gate) Properties(ctx context.Context, person int64) ([]model.GateProper
  CASE WHEN p.kind IN('apartment','commercial') THEN 'courtyard' ELSE 'parking' END zone
  FROM premises p JOIN buildings b ON b.id=p.building_id WHERE p.kind IN('apartment','commercial','parking_space') AND `+residentOwns+` ORDER BY p.building_id,p.kind,p.number`, person))
 }
-func (s *Gate) List(ctx context.Context, person int64, f model.GateFilter, limit, offset int) ([]model.GateRequest, error) {
-	return collect[model.GateRequest](s.pool.Query(ctx, gateView+`, presentation AS (
+
+const gatePresentation = `, presentation AS (
  SELECT group_id,CASE WHEN bool_or(active) THEN 'approved' WHEN bool_and(status='pending') THEN 'pending' WHEN bool_and(status='revoke_requested') THEN 'revoke_requested' ELSE 'rejected' END display_status
  FROM gate_view GROUP BY group_id
- ), matched AS (
+ )`
+
+func (s *Gate) PendingCount(ctx context.Context, includeRevocations bool) (int, error) {
+	var count int
+	err := s.pool.QueryRow(ctx, gateView+gatePresentation+` SELECT count(*) FROM presentation
+		WHERE display_status='pending' OR ($1::boolean AND display_status='revoke_requested')`, includeRevocations).Scan(&count)
+	return count, mapErr(err)
+}
+
+func (s *Gate) List(ctx context.Context, person int64, f model.GateFilter, limit, offset int) ([]model.GateRequest, error) {
+	return collect[model.GateRequest](s.pool.Query(ctx, gateView+gatePresentation+`, matched AS (
  SELECT DISTINCT group_id FROM gate_view JOIN presentation USING(group_id) WHERE ($8='' OR display_status=ANY(string_to_array($8,','))) AND ($1::bigint=0 OR person_id=$1 OR (active AND EXISTS(
   SELECT 1 FROM gate_events e WHERE e.request_id=gate_view.id AND e.action='created' AND e.note='Доступ добавлен администратором без заявки'
  ) AND EXISTS(SELECT 1 FROM ownerships owner JOIN premises rp ON rp.id=owner.premises_id JOIN buildings rb ON rb.id=rp.building_id JOIN organizations org ON org.id=rb.organization_id

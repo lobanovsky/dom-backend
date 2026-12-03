@@ -83,3 +83,9 @@ func (s *Residents) ChangeRequestStatus(ctx context.Context, id, user int64, pre
 	SELECT id,$2,$3,$4,$5 FROM changed`, id, user, previous, next, comment)
 	return tag.RowsAffected() != 0, mapErr(err)
 }
+
+func (s *Residents) OpenRequestCount(ctx context.Context) (int, error) {
+	var count int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM resident_requests WHERE status IN ('new','in_progress')`).Scan(&count)
+	return count, mapErr(err)
+}

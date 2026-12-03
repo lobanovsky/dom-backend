@@ -106,6 +106,19 @@ func registerResidentRequests(private, admin *http.ServeMux, s ResidentRequestSt
 	private.HandleFunc("GET "+residentPath, list(true, false))
 	private.HandleFunc("GET "+residentPath+"/{id}", list(true, true))
 	admin.HandleFunc("GET "+adminPath, list(false, false))
+	if counter, ok := s.(interface {
+		OpenRequestCount(context.Context) (int, error)
+	}); ok {
+		admin.HandleFunc("GET "+adminPath+"/open-count", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			count, err := counter.OpenRequestCount(r.Context())
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]int{"count": count})
+		})
+	}
 	admin.HandleFunc("GET "+adminPath+"/{id}", list(false, true))
 	private.HandleFunc("POST "+residentPath, func(w http.ResponseWriter, r *http.Request) {
 		var in model.ResidentRequestInput

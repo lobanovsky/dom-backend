@@ -38,7 +38,7 @@ func gateGuardAllowed(method, path string) bool {
 		return true
 	}
 	if method == "GET" || method == "HEAD" {
-		return path == "/api/v1/gate-access" || gateEventPath.MatchString(path)
+		return path == "/api/v1/gate-access" || path == "/api/v1/gate-access/pending-count" || gateEventPath.MatchString(path)
 	}
 	return method == "POST" && gateDecisionPath.MatchString(path)
 }
@@ -55,6 +55,18 @@ func (h gateHandlers) registerAdmin(mux *http.ServeMux) {
 		}
 	}
 	mux.HandleFunc("GET /api/v1/gate-access", wrap(h.list(false)))
+	if counter, ok := h.s.(interface {
+		PendingCount(context.Context, bool) (int, error)
+	}); ok {
+		mux.HandleFunc("GET /api/v1/gate-access/pending-count", wrap(func(w http.ResponseWriter, r *http.Request) {
+			count, err := counter.PendingCount(r.Context(), currentUser(r).IsAdmin())
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]int{"count": count})
+		}))
+	}
 	adminOnly := func(fn http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if !currentUser(r).IsAdmin() {

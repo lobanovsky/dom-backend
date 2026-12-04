@@ -40,7 +40,12 @@ func linkCatalogPerson(ctx context.Context, tx pgx.Tx, person, catalog int64, pl
 func (s *Gate) CatalogVehicles(ctx context.Context, query string, exact, review bool, limit, offset int) ([]model.GateCatalogVehicle, error) {
 	return collect[model.GateCatalogVehicle](s.pool.Query(ctx, `SELECT id,plate_number,brand,brand_candidates,needs_review,kind
  FROM gate_vehicle_catalog WHERE (NOT $3 OR needs_review)
- AND (CASE WHEN $2 THEN plate_key<>'' AND plate_key=gate_plate_key($1) ELSE strpos(plate_key,gate_plate_key($1))>0 OR $1='' END)
+ AND (CASE WHEN $2 THEN plate_key<>'' AND plate_key=gate_plate_key($1)
+ ELSE $1='' OR strpos(plate_key,NULLIF(gate_plate_key($1),''))>0
+  OR strpos(lower(brand),lower($1))>0
+  OR (needs_review AND EXISTS (SELECT 1 FROM unnest(brand_candidates) AS candidate(brand)
+   WHERE strpos(lower(candidate.brand),lower($1))>0))
+ END)
  ORDER BY needs_review DESC,plate_number,id LIMIT $4 OFFSET $5`, query, exact, review, limit, offset))
 }
 

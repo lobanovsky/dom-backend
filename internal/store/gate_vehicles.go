@@ -7,7 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const vehicleRecordSelect = `SELECT v.id,v.person_id,c.plate_number,c.brand
+const vehicleRecordSelect = `SELECT v.id,v.person_id,c.plate_number,c.brand,c.kind
  FROM gate_vehicles v JOIN gate_vehicle_catalog c ON c.id=v.catalog_id`
 
 func (s *Gate) ListVehicles(ctx context.Context, person int64) ([]model.GateVehicleRecord, error) {
@@ -34,7 +34,7 @@ func (s *Gate) SaveVehicle(ctx context.Context, person, id int64, in model.GateV
 		return zero, mapErr(err)
 	}
 	defer rollback(ctx, tx)
-	catalog, err := resolveCatalogVehicle(ctx, tx, in.PlateNumber, in.Brand, 0)
+	catalog, err := resolveCatalogVehicle(ctx, tx, in.PlateNumber, in.Brand, in.Kind, 0)
 	if err != nil {
 		return zero, err
 	}
@@ -130,7 +130,7 @@ func (s *Gate) AdminVehicle(ctx context.Context, id int64, in model.GateVehicleR
 	}
 	return one[model.GateVehicleRecord](s.pool.Query(ctx, `WITH updated AS (
 	 UPDATE gate_vehicle_catalog c SET plate_number=$2,brand=$3,needs_review=false
-	 FROM gate_vehicles v WHERE v.id=$1 AND c.id=v.catalog_id AND (NOT c.needs_review OR btrim($3)<>'') RETURNING v.id,v.person_id,c.plate_number,c.brand
+	 FROM gate_vehicles v WHERE v.id=$1 AND c.id=v.catalog_id AND (NOT c.needs_review OR btrim($3)<>'') RETURNING v.id,v.person_id,c.plate_number,c.brand,c.kind
 	) SELECT * FROM updated`, id, in.PlateNumber, in.Brand))
 }
 
@@ -140,7 +140,7 @@ func (s *Gate) AdminDeleteVehicle(ctx context.Context, id int64) error {
 
 func saveAndLinkAdminVehicles(ctx context.Context, tx pgx.Tx, requestIDs []int64, person int64, cars []model.GateVehicleInput) error {
 	for _, car := range cars {
-		catalog, err := resolveCatalogVehicle(ctx, tx, car.PlateNumber, car.Brand, car.CatalogID)
+		catalog, err := resolveCatalogVehicle(ctx, tx, car.PlateNumber, car.Brand, car.Kind, car.CatalogID)
 		if err != nil {
 			return err
 		}

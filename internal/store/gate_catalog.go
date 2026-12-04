@@ -7,15 +7,21 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func resolveCatalogVehicle(ctx context.Context, tx pgx.Tx, plate, brand string, selected int64) (int64, error) {
+func resolveCatalogVehicle(ctx context.Context, tx pgx.Tx, plate, brand, kind string, selected int64) (int64, error) {
 	var id int64
 	if selected != 0 {
 		err := tx.QueryRow(ctx, `SELECT id FROM gate_vehicle_catalog WHERE id=$1 FOR UPDATE`, selected).Scan(&id)
 		return id, mapErr(err)
 	}
-	err := tx.QueryRow(ctx, `INSERT INTO gate_vehicle_catalog(plate_number,brand) VALUES($1,$2)
+	if kind == "" {
+		kind = "car"
+	}
+	if err := validateVehicleKind(kind); err != nil {
+		return 0, err
+	}
+	err := tx.QueryRow(ctx, `INSERT INTO gate_vehicle_catalog(plate_number,brand,kind) VALUES($1,$2,$3)
  ON CONFLICT(plate_key) WHERE plate_key<>'' DO UPDATE SET plate_number=gate_vehicle_catalog.plate_number
- RETURNING id`, plate, brand).Scan(&id)
+ RETURNING id`, plate, brand, kind).Scan(&id)
 	return id, mapErr(err)
 }
 
@@ -32,13 +38,25 @@ func linkCatalogPerson(ctx context.Context, tx pgx.Tx, person, catalog int64, pl
 }
 
 func (s *Gate) CatalogVehicles(ctx context.Context, query string, exact, review bool, limit, offset int) ([]model.GateCatalogVehicle, error) {
-	return collect[model.GateCatalogVehicle](s.pool.Query(ctx, `SELECT id,plate_number,brand,brand_candidates,needs_review
+	return collect[model.GateCatalogVehicle](s.pool.Query(ctx, `SELECT id,plate_number,brand,brand_candidates,needs_review,kind
  FROM gate_vehicle_catalog WHERE (NOT $3 OR needs_review)
  AND (CASE WHEN $2 THEN plate_key<>'' AND plate_key=gate_plate_key($1) ELSE strpos(plate_key,gate_plate_key($1))>0 OR $1='' END)
  ORDER BY needs_review DESC,plate_number,id LIMIT $4 OFFSET $5`, query, exact, review, limit, offset))
 }
 
 func (s *Gate) UpdateCatalogVehicle(ctx context.Context, id int64, in model.GateVehicleRecordInput) (model.GateCatalogVehicle, error) {
-	return one[model.GateCatalogVehicle](s.pool.Query(ctx, `UPDATE gate_vehicle_catalog SET plate_number=$2,brand=$3,needs_review=false
- WHERE id=$1 AND (NOT needs_review OR btrim($3)<>'') RETURNING id,plate_number,brand,brand_candidates,needs_review`, id, in.PlateNumber, in.Brand))
+	if err := validateVehicleKind(in.Kind); err != nil {
+		return model.GateCatalogVehicle{}, err
+	}
+	return one[model.GateCatalogVehicle](s.pool.Query(ctx, `UPDATE gate_vehicle_catalog SET plate_number=$2,brand=$3,kind=COALESCE(NULLIF($4,''),kind),needs_review=false
+ WHERE id=$1 AND (NOT needs_review OR btrim($3)<>'') RETURNING id,plate_number,brand,brand_candidates,needs_review,kind`, id, in.PlateNumber, in.Brand, in.Kind))
+}
+
+func validateVehicleKind(kind string) error {
+	switch kind {
+	case "", "car", "motorcycle", "foreign_car":
+		return nil
+	default:
+		return invalid("gate: invalid vehicle kind")
+	}
 }

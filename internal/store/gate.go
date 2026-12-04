@@ -37,11 +37,11 @@ const gateEligibility = `o.person_id=g.person_id AND o.premises_id=g.premises_id
 const gateView = `WITH base AS (
  SELECT g.id,g.group_id,COALESCE((
   SELECT jsonb_agg(jsonb_build_object('id',car.id,'catalog_id',car.catalog_id,'plate_number',car.plate_number,
-   'brand',car.brand,'needs_review',car.needs_review) ORDER BY car.id)
+   'brand',car.brand,'kind',car.kind,'needs_review',car.needs_review) ORDER BY car.id)
   FROM (
    SELECT DISTINCT ON (c.id) COALESCE((
     SELECT min(x.id) FROM gate_vehicles x WHERE x.person_id=v.person_id AND x.catalog_id=c.id
-   ),v.id) id,c.id catalog_id,c.plate_number,c.brand,c.needs_review
+   ),v.id) id,c.id catalog_id,c.plate_number,c.brand,c.kind,c.needs_review
    FROM gate_request_vehicles rv JOIN gate_vehicles v ON v.id=rv.vehicle_id
    JOIN gate_vehicle_catalog c ON c.id=v.catalog_id WHERE rv.request_id=g.id
    ORDER BY c.id,v.id

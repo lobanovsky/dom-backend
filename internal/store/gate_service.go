@@ -130,7 +130,7 @@ func (s *Gate) CreateServiceAccess(ctx context.Context, user model.User, in mode
 	}
 	var catalogID *int64
 	if in.CatalogID != 0 || in.VehiclePlate != "" || in.VehicleBrand != "" {
-		id, err := resolveCatalogVehicle(ctx, tx, in.VehiclePlate, in.VehicleBrand, in.CatalogID)
+		id, err := resolveCatalogVehicle(ctx, tx, in.VehiclePlate, in.VehicleBrand, in.VehicleKind, in.CatalogID)
 		if err != nil {
 			return zero, err
 		}

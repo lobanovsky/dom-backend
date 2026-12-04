@@ -41,6 +41,7 @@ type GatePhoneLookupEntry struct {
 }
 
 type GateServiceAccessInput struct {
+	VehicleKind  string   `json:"vehicle_kind,omitempty"`
 	CatalogID    int64    `json:"catalog_id,omitempty"`
 	Category     string   `json:"category"`
 	Name         string   `json:"name"`
@@ -92,6 +93,7 @@ func (v GateServiceAccessInput) Validate() error {
 
 // GateVehicleInput — автомобиль в новой заявке.
 type GateVehicleInput struct {
+	Kind        string `json:"kind,omitempty"`
 	CatalogID   int64  `json:"catalog_id,omitempty"`
 	PlateNumber string `json:"plate_number"`
 	Brand       string `json:"brand"`
@@ -99,6 +101,7 @@ type GateVehicleInput struct {
 
 // GateVehicle сохраняет также снятые с использования автомобили.
 type GateVehicle struct {
+	Kind        string `json:"kind,omitempty"`
 	NeedsReview bool   `json:"needs_review,omitempty"`
 	CatalogID   int64  `json:"catalog_id,omitempty"`
 	ID          int64  `json:"id,omitempty"`
@@ -108,6 +111,7 @@ type GateVehicle struct {
 
 // GateVehicleRecord — автомобиль в общем реестре собственника.
 type GateVehicleRecord struct {
+	Kind        string `json:"kind" db:"kind"`
 	ID          int64  `json:"id" db:"id"`
 	PersonID    int64  `json:"-" db:"person_id"`
 	PlateNumber string `json:"plate_number" db:"plate_number"`
@@ -115,6 +119,7 @@ type GateVehicleRecord struct {
 }
 
 type GateVehicleRecordInput struct {
+	Kind        string `json:"kind,omitempty"`
 	PlateNumber string `json:"plate_number"`
 	Brand       string `json:"brand"`
 }
@@ -423,6 +428,7 @@ type GateVehicleLookupEntry struct {
 }
 
 type GateCatalogVehicle struct {
+	Kind            string   `json:"kind" db:"kind"`
 	ID              int64    `json:"id" db:"id"`
 	PlateNumber     string   `json:"plate_number" db:"plate_number"`
 	Brand           string   `json:"brand" db:"brand"`

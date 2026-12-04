@@ -30,6 +30,7 @@ type gateVehicleStore interface {
 	AdminDeleteVehicle(context.Context, int64) error
 }
 
+var guardResidentRequestPath = regexp.MustCompile(`^/api/v1/resident-requests/[1-9][0-9]*$`)
 var gateSchemeOwnerPath = regexp.MustCompile(`^/api/v1/gate-access/scheme/premises/[1-9][0-9]*/owners$`)
 var gateEventPath = regexp.MustCompile(`^/api/v1/gate-access/[1-9][0-9]*/events$`)
 
@@ -41,10 +42,11 @@ func gateGuardAllowed(method, path string) bool {
 		switch path {
 		case "/api/v1/gate-access", "/api/v1/gate-access/pending-count", "/api/v1/gate-access/lookup",
 			"/api/v1/gate-access/passage-overview", "/api/v1/gate-access/scheme/buildings",
-			"/api/v1/gate-access/scheme/premises", "/api/v1/gate-service-accesses", "/api/v1/gate-vehicle-catalog":
+			"/api/v1/gate-access/scheme/premises", "/api/v1/gate-service-accesses", "/api/v1/gate-vehicle-catalog",
+			"/api/v1/resident-requests", "/api/v1/resident-requests/open-count":
 			return true
 		}
-		return gateEventPath.MatchString(path) || gateSchemeOwnerPath.MatchString(path)
+		return gateEventPath.MatchString(path) || gateSchemeOwnerPath.MatchString(path) || guardResidentRequestPath.MatchString(path)
 	}
 	return false
 }

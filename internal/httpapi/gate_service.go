@@ -34,14 +34,20 @@ func (h gateHandlers) registerService(mux *http.ServeMux) {
 			fn(w, r)
 		}
 	}
-	mux.HandleFunc("GET /api/v1/gate-service-accesses", admin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/gate-service-accesses", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		role := currentUser(r).Role
+		if role != model.RoleAdmin && role != model.RoleGuard {
+			writeError(w, 403, "forbidden")
+			return
+		}
 		items, err := s.ServiceAccesses(r.Context())
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
 		writeJSON(w, 200, map[string]any{"items": items})
-	}))
+	})
 	mux.HandleFunc("POST /api/v1/gate-service-accesses", admin(func(w http.ResponseWriter, r *http.Request) {
 		var in model.GateServiceAccessInput
 		if !decodeJSON(w, r, &in) {

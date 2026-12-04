@@ -31,16 +31,21 @@ type gateVehicleStore interface {
 }
 
 var gateEventPath = regexp.MustCompile(`^/api/v1/gate-access/[1-9][0-9]*/events$`)
-var gateDecisionPath = regexp.MustCompile(`^/api/v1/gate-access/[1-9][0-9]*/decision$`)
 
 func gateGuardAllowed(method, path string) bool {
 	if (path == "/api/v1/auth/me" && (method == "GET" || method == "HEAD")) || (path == "/api/v1/auth/password" && method == "PUT") {
 		return true
 	}
 	if method == "GET" || method == "HEAD" {
-		return path == "/api/v1/gate-access" || path == "/api/v1/gate-access/pending-count" || gateEventPath.MatchString(path)
+		switch path {
+		case "/api/v1/gate-access", "/api/v1/gate-access/pending-count", "/api/v1/gate-access/lookup",
+			"/api/v1/gate-access/passage-overview", "/api/v1/gate-access/scheme/buildings",
+			"/api/v1/gate-access/scheme/premises", "/api/v1/gate-service-accesses", "/api/v1/gate-vehicle-catalog":
+			return true
+		}
+		return gateEventPath.MatchString(path)
 	}
-	return method == "POST" && gateDecisionPath.MatchString(path)
+	return false
 }
 func (h gateHandlers) registerAdmin(mux *http.ServeMux) {
 	wrap := func(fn http.HandlerFunc) http.HandlerFunc {
@@ -76,8 +81,9 @@ func (h gateHandlers) registerAdmin(mux *http.ServeMux) {
 			fn(w, r)
 		}
 	}
-	mux.HandleFunc("GET /api/v1/gate-access/lookup", adminOnly(h.lookupPhone))
-	h.registerCatalog(mux, adminOnly)
+	mux.HandleFunc("GET /api/v1/gate-access/lookup", wrap(h.lookupPhone))
+	h.registerCatalog(mux, wrap, adminOnly)
+	h.registerScheme(mux, wrap)
 	mux.HandleFunc("PUT /api/v1/gate-vehicles/{id}", adminOnly(h.adminVehicle))
 	mux.HandleFunc("DELETE /api/v1/gate-vehicles/{id}", adminOnly(h.adminDeleteVehicle))
 	mux.HandleFunc("POST /api/v1/gate-access", func(w http.ResponseWriter, r *http.Request) {
@@ -91,7 +97,7 @@ func (h gateHandlers) registerAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/gate-access/{id}/restore", adminOnly(h.restoreRejected))
 	mux.HandleFunc("PUT /api/v1/gate-access/{id}", wrap(h.edit(false)))
 	mux.HandleFunc("GET /api/v1/gate-access/{id}/events", wrap(h.events(false)))
-	mux.HandleFunc("POST /api/v1/gate-access/{id}/decision", wrap(h.action(false)))
+	mux.HandleFunc("POST /api/v1/gate-access/{id}/decision", adminOnly(h.action(false)))
 	mux.HandleFunc("DELETE /api/v1/gate-access/{id}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if !currentUser(r).IsAdmin() {

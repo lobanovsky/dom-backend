@@ -145,8 +145,9 @@ func TestGateGuardAuthorization(t *testing.T) {
 		status       int
 	}{
 		{"GET", "/api/v1/gate-access", 200}, {"GET", "/api/v1/gate-access/1/events", 200},
-		{"POST", "/api/v1/gate-access/1/decision", 200}, {"GET", "/api/v1/auth/me", 200},
-		{"GET", "/api/v1/organizations", 403}, {"GET", "/api/v1/persons", 403}, {"GET", "/api/v1/users", 403},
+		{"POST", "/api/v1/gate-access/1/decision", 403}, {"GET", "/api/v1/auth/me", 200},
+		{"GET", "/api/v1/organizations", 403}, {"GET", "/api/v1/buildings", 403}, {"GET", "/api/v1/premises", 403},
+		{"PUT", "/api/v1/gate-vehicle-catalog/1", 403}, {"POST", "/api/v1/gate-service-accesses", 403}, {"GET", "/api/v1/persons", 403}, {"GET", "/api/v1/users", 403},
 		{"GET", "/api/v1/resident-access", 403}, {"GET", "/api/v1/accounts", 403}, {"GET", "/api/v1/meter-readings", 403},
 		{"POST", "/api/v1/gate-access", 403}, {"DELETE", "/api/v1/gate-access/1", 403},
 		{"POST", "/api/v1/gate-access/1/decision/extra", 403}, {"PUT", "/api/v1/gate-access/1", 403}, {"POST", "/api/v1/users", 403},
@@ -156,8 +157,8 @@ func TestGateGuardAuthorization(t *testing.T) {
 			t.Errorf("guard %s %s: %d want %d (%s)", tc.method, tc.path, rec.Code, tc.status, rec.Body.String())
 		}
 	}
-	if gate.user.Role != model.RoleGuard {
-		t.Fatal("decision must use authenticated guard")
+	if gate.user.Role != "" {
+		t.Fatal("guard must not reach the decision store")
 	}
 	for _, tc := range []struct{ method, path string }{{"GET", "/api/v1/gate-access"}, {"POST", "/api/v1/gate-access/1/decision"}, {"GET", "/api/v1/gate-access/1/events"}} {
 		if rec := do(h, tc.method, tc.path, `{}`, viewer); rec.Code != 403 {

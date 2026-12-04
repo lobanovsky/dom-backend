@@ -90,7 +90,8 @@ func NewRouter(d Deps) http.Handler {
 	api := http.NewServeMux()
 	if d.Gate != nil {
 		gateHandlers{d.Gate}.registerAdmin(api)
-		api.HandleFunc("GET /api/v1/gate-access/passage-overview", gatePassages(d.EldesHistoryURL, d.EldesHistoryToken))
+		phones, _ := d.Gate.(gatePassagePhones)
+		api.HandleFunc("GET /api/v1/gate-access/passage-overview", gatePassages(d.EldesHistoryURL, d.EldesHistoryToken, phones))
 		gateHandlers{d.Gate}.registerService(api)
 	}
 	if d.MeterReadingExport != nil {

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -21,13 +22,18 @@ type gatePassageOverview struct {
 	Total  int64         `json:"total"`
 }
 
-func gatePassages(baseURL, token string) http.HandlerFunc {
+type gatePassagePhones interface {
+	HasPassagePhone(context.Context, string) (bool, error)
+}
+
+func gatePassages(baseURL, token string, phones gatePassagePhones) http.HandlerFunc {
 	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	endpoint, err := url.Parse(baseURL)
 	configured := err == nil && endpoint.Host != "" && (endpoint.Scheme == "http" || endpoint.Scheme == "https") && len(token) >= 32
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if !currentUser(r).IsAdmin() {
+		role := currentUser(r).Role
+		if role != model.RoleAdmin && role != model.RoleGuard {
 			writeError(w, 403, "forbidden")
 			return
 		}
@@ -35,6 +41,21 @@ func gatePassages(baseURL, token string) http.HandlerFunc {
 		if !eldesPhonePattern.MatchString(phone) {
 			writeError(w, 400, "Укажите полный номер телефона")
 			return
+		}
+		if role == model.RoleGuard {
+			if phones == nil {
+				writeError(w, 403, "forbidden")
+				return
+			}
+			known, err := phones.HasPassagePhone(r.Context(), phone)
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			if !known {
+				writeError(w, 404, "Номер не найден в доступах Dom")
+				return
+			}
 		}
 		if !configured {
 			writeError(w, 503, "Журнал ELDES не настроен")

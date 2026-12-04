@@ -21,7 +21,11 @@ services:
         max-file: "1"
     networks:
       - dom-network
+      - eldes-dom-network
 
 networks:
   dom-network:
+    external: true
+
+  eldes-dom-network:
     external: true

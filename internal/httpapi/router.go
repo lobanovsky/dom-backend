@@ -14,6 +14,7 @@ type Deps struct {
 	Residents          ResidentStore
 	ResidentRequests   ResidentRequestStore
 	Gate               GateStore
+	EldesReadToken     string
 	ResidentOptions    ResidentOptions
 	Auth               *auth.Auth
 	Users              UserStore
@@ -82,6 +83,9 @@ func NewRouter(d Deps) http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)
 	mux.HandleFunc("POST /api/v1/auth/logout", a.logout)
 
+	if s, ok := d.Gate.(eldesAccessStore); ok {
+		registerEldesAccess(mux, s, d.EldesReadToken)
+	}
 	api := http.NewServeMux()
 	if d.Gate != nil {
 		gateHandlers{d.Gate}.registerAdmin(api)

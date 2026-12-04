@@ -754,3 +754,17 @@ func (s *Gate) Act(ctx context.Context, person int64, user model.User, id int64,
 	}
 	return s.get(ctx, person, id)
 }
+
+// EldesAccess возвращает действующие права для открытия из приложения.
+func (s *Gate) EldesAccess(ctx context.Context, phone string) (model.EldesAccess, error) {
+	out := model.EldesAccess{Zones: []string{}, Labels: []string{}}
+	err := s.pool.QueryRow(ctx, gateView+`, allowed AS (
+		SELECT zone, CASE premises_kind WHEN 'parking_space' THEN 'М/м ' WHEN 'commercial' THEN 'Офис ' ELSE 'Кв. ' END || premises_number AS label
+		FROM gate_view WHERE phone=$1 AND active
+		UNION ALL
+		SELECT z.zone, a.name FROM gate_service_access_zones z JOIN gate_service_accesses a ON a.id=z.access_id
+		WHERE a.phone=$1 AND z.status='active' AND (a.valid_until IS NULL OR a.valid_until>=`+gateToday+`)
+	) SELECT COALESCE(array_agg(DISTINCT zone ORDER BY zone),ARRAY[]::text[]),
+		COALESCE(array_agg(DISTINCT label ORDER BY label),ARRAY[]::text[]) FROM allowed`, phone).Scan(&out.Zones, &out.Labels)
+	return out, mapErr(err)
+}

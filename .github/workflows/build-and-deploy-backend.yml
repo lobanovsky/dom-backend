@@ -95,6 +95,7 @@ jobs:
           TAG: ${{ needs.publish.outputs.tag }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ELDES_API_URL: ${{ secrets.ELDES_API_URL }}
+          ELDES_ACCESS_READ_TOKEN: ${{ secrets.ELDES_ACCESS_READ_TOKEN }}
           GATE_ACCESS_INTEGRATION_TOKEN: ${{ secrets.GATE_ACCESS_INTEGRATION_TOKEN }}
           ADMIN_USERNAME: ${{ secrets.ADMIN_USERNAME }}
           ADMIN_PASSWORD_HASH: ${{ secrets.ADMIN_PASSWORD_HASH }}
@@ -123,6 +124,7 @@ jobs:
             echo "TAG=$TAG"
             echo "DATABASE_URL=$DATABASE_URL"
             echo "ELDES_API_URL=${ELDES_API_URL:-https://gate-backend.housekpr.ru/api/integration/gate-access}"
+            echo "ELDES_ACCESS_READ_TOKEN=$ELDES_ACCESS_READ_TOKEN"
             echo "GATE_ACCESS_INTEGRATION_TOKEN=$GATE_ACCESS_INTEGRATION_TOKEN"
             echo "ADMIN_USERNAME=$ADMIN_USERNAME"
             echo "ADMIN_PASSWORD_HASH=$admin_password_hash_escaped"
@@ -209,6 +211,7 @@ jobs:
             cd "${{ secrets.DEPLOY_HOST_PROJECT_PATH }}"
             echo "${{ secrets.DOCKER_TOKEN }}" | docker login -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
 
+            docker network inspect eldes-dom-network >/dev/null 2>&1 || docker network create --internal eldes-dom-network
             docker network inspect dom-network >/dev/null 2>&1 || docker network create dom-network
 
             # Каталог журнала на хосте (монтируется в контейнер); создаём от имени пользователя деплоя, чтобы его можно было читать.

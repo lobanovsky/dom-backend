@@ -219,6 +219,7 @@ func run(log *slog.Logger) error {
 			Residents:            residents,
 			ResidentRequests:     residents,
 			Gate:                 gate,
+			EldesReadToken:       os.Getenv("ELDES_ACCESS_READ_TOKEN"),
 			ResidentOptions:      httpapi.ResidentOptions{BaseURL: residentConfig.BaseURL, MailEnabled: residentConfig.Enabled()},
 			Users:                users,
 			Organizations:        store.NewOrganizations(pool),

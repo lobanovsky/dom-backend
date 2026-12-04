@@ -35,7 +35,18 @@ const gateEligibility = `o.person_id=g.person_id AND o.premises_id=g.premises_id
  AND o.valid_from<=` + gateToday + ` AND (o.valid_to IS NULL OR o.valid_to>=` + gateToday + `)
  AND pe.deleted_at IS NULL AND p.deleted_at IS NULL AND b.deleted_at IS NULL AND org.deleted_at IS NULL AND ` + gateKindZone
 const gateView = `WITH base AS (
- SELECT g.id,g.group_id,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',v.id,'plate_number',v.plate_number,'brand',v.brand) ORDER BY v.id) FROM gate_request_vehicles rv JOIN gate_vehicles v ON v.id=rv.vehicle_id WHERE rv.request_id=g.id),'[]'::jsonb) vehicles,g.no_personal_vehicle,g.person_id,g.premises_id,p.building_id,
+ SELECT g.id,g.group_id,COALESCE((
+  SELECT jsonb_agg(jsonb_build_object('id',car.id,'catalog_id',car.catalog_id,'plate_number',car.plate_number,
+   'brand',car.brand,'needs_review',car.needs_review) ORDER BY car.id)
+  FROM (
+   SELECT DISTINCT ON (c.id) COALESCE((
+    SELECT min(x.id) FROM gate_vehicles x WHERE x.person_id=v.person_id AND x.catalog_id=c.id
+   ),v.id) id,c.id catalog_id,c.plate_number,c.brand,c.needs_review
+   FROM gate_request_vehicles rv JOIN gate_vehicles v ON v.id=rv.vehicle_id
+   JOIN gate_vehicle_catalog c ON c.id=v.catalog_id WHERE rv.request_id=g.id
+   ORDER BY c.id,v.id
+  ) car
+ ),'[]'::jsonb) vehicles,g.no_personal_vehicle,g.person_id,g.premises_id,p.building_id,
  concat_ws(' ',pe.last_name,pe.first_name,pe.middle_name) applicant_name,b.address,p.number premises_number,p.kind premises_kind,
  g.zone,g.phone,g.recipient_name,g.relation,g.occasional_vehicle,g.valid_until,g.eldes_label,
  CASE WHEN lower(trim(g.comment)) IN ('перенесено из housekeeper. доступ был действующим.','перенесено из housekeeper. доступ был отключен.','перенесено из housekeeper. доступ был отключён.') THEN '' ELSE g.comment END comment,
@@ -323,10 +334,11 @@ func (s *Gate) RestoreRejected(ctx context.Context, user model.User, id int64) (
 			return zero, &Error{ErrConflict, "gate: duplicate request"}
 		}
 		type vehicle struct {
+			CatalogID   int64  `db:"catalog_id"`
 			PlateNumber string `db:"plate_number"`
 			Brand       string `db:"brand"`
 		}
-		cars, err := collect[vehicle](tx.Query(ctx, `SELECT v.plate_number,v.brand FROM gate_request_vehicles rv JOIN gate_vehicles v ON v.id=rv.vehicle_id WHERE rv.request_id=$1 ORDER BY v.id`, duplicate.ID))
+		cars, err := collect[vehicle](tx.Query(ctx, `SELECT c.id catalog_id,c.plate_number,c.brand FROM gate_request_vehicles rv JOIN gate_vehicles v ON v.id=rv.vehicle_id JOIN gate_vehicle_catalog c ON c.id=v.catalog_id WHERE rv.request_id=$1 ORDER BY v.id`, duplicate.ID))
 		if err != nil {
 			return zero, err
 		}
@@ -336,7 +348,7 @@ func (s *Gate) RestoreRejected(ctx context.Context, user model.User, id int64) (
 		if !row.NoPersonalCar && len(cars) > 0 {
 			inputs := make([]model.GateVehicleInput, 0, len(cars))
 			for _, car := range cars {
-				inputs = append(inputs, model.GateVehicleInput{PlateNumber: car.PlateNumber, Brand: car.Brand})
+				inputs = append(inputs, model.GateVehicleInput{CatalogID: car.CatalogID, PlateNumber: car.PlateNumber, Brand: car.Brand})
 			}
 			if err = saveAndLinkAdminVehicles(ctx, tx, []int64{duplicate.ID}, row.PersonID, inputs); err != nil {
 				return zero, err
@@ -379,6 +391,13 @@ func (s *Gate) RestoreRejected(ctx context.Context, user model.User, id int64) (
 
 // Edit меняет только имя, отношение и автомобили, атомарно для всей заявки.
 func (s *Gate) Edit(ctx context.Context, person int64, user model.User, id int64, in model.GateEditInput) (model.GateRequest, error) {
+	if person > 0 {
+		for _, car := range in.Vehicles {
+			if car.CatalogID != 0 {
+				return model.GateRequest{}, invalid("gate: car is not available")
+			}
+		}
+	}
 	var zero model.GateRequest
 	in.Normalize()
 	if err := in.Validate(); err != nil {
@@ -482,6 +501,11 @@ func (s *Gate) Create(ctx context.Context, person int64, in model.GateInput) (mo
 	return s.get(ctx, person, id)
 }
 func (s *Gate) createRow(ctx context.Context, tx pgx.Tx, person int64, in model.GateInput, id, groupID int64) (int64, error) {
+	for _, car := range in.Vehicles {
+		if car.CatalogID != 0 {
+			return 0, invalid("gate: car is not available")
+		}
+	}
 	var err error
 	// Общая блокировка помещения сериализует проверку повторных заявок.
 	var premise int64

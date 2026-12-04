@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"dom-backend/internal/model"
+	"errors"
 	"testing"
 )
 
@@ -53,16 +54,20 @@ func TestGateVehiclesAndCommercial(t *testing.T) {
 	if e != nil || len(found) != 1 {
 		t.Fatalf("search second car: %+v %v", found, e)
 	}
-	// Удаление из реестра удаляет связь с заявкой, а архивных записей нет.
-	if e = s.DeleteVehicle(ctx, person.ID, r.Vehicles[1].ID); e != nil {
-		t.Fatal(e)
+	matches, err := s.LookupGateVehicle(ctx, "A123-")
+	if err != nil || len(matches) != 1 || matches[0].Brand != "Audi" {
+		t.Fatalf("lookup catalog: %+v %v", matches, err)
+	}
+	// Повторное добавление номера с латиницей и пустой маркой использует существующую карточку.
+	car, err := s.SaveVehicle(ctx, person.ID, 0, model.GateVehicleRecordInput{PlateNumber: "a123-aa77"})
+	if err != nil || car.ID != r.Vehicles[0].ID || car.Brand != "Audi" {
+		t.Fatalf("catalog vehicle not reused: %+v %v", car, err)
+	}
+	if e = s.DeleteVehicle(ctx, person.ID, r.Vehicles[1].ID); !errors.Is(e, ErrConflict) {
+		t.Fatalf("linked vehicle deletion: %v", e)
 	}
 	history, e := s.get(ctx, person.ID, r.ID)
-	if e != nil || len(history.Vehicles) != 1 {
-		t.Fatalf("removed car still linked: %+v %v", history, e)
-	}
-	found, e = s.List(ctx, person.ID, model.GateFilter{Q: "В456ВВ77"}, 50, 0)
-	if e != nil || len(found) != 0 {
-		t.Fatalf("inactive car matched as current: %+v %v", found, e)
+	if e != nil || len(history.Vehicles) != 2 {
+		t.Fatalf("request lost a vehicle: %+v %v", history, e)
 	}
 }

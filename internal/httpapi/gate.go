@@ -30,6 +30,7 @@ type gateVehicleStore interface {
 	AdminDeleteVehicle(context.Context, int64) error
 }
 
+var guardResidentRequestStatusPath = regexp.MustCompile(`^/api/v1/resident-requests/[1-9][0-9]*/status$`)
 var guardResidentRequestPath = regexp.MustCompile(`^/api/v1/resident-requests/[1-9][0-9]*$`)
 var gateSchemeOwnerPath = regexp.MustCompile(`^/api/v1/gate-access/scheme/premises/[1-9][0-9]*/owners$`)
 var gateEventPath = regexp.MustCompile(`^/api/v1/gate-access/[1-9][0-9]*/events$`)
@@ -48,7 +49,7 @@ func gateGuardAllowed(method, path string) bool {
 		}
 		return gateEventPath.MatchString(path) || gateSchemeOwnerPath.MatchString(path) || guardResidentRequestPath.MatchString(path)
 	}
-	return false
+	return method == http.MethodPost && guardResidentRequestStatusPath.MatchString(path)
 }
 func (h gateHandlers) registerAdmin(mux *http.ServeMux) {
 	wrap := func(fn http.HandlerFunc) http.HandlerFunc {

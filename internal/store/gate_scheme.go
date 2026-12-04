@@ -21,3 +21,23 @@ func (s *Gate) HasPassagePhone(ctx context.Context, phone string) (bool, error) 
 	err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM gate_requests WHERE phone=$1) OR EXISTS(SELECT 1 FROM gate_service_accesses WHERE phone=$1)`, phone).Scan(&exists)
 	return exists, mapErr(err)
 }
+
+// SchemeOwnerNames раскрывает только имена действующих собственников объекта.
+func (s *Gate) SchemeOwnerNames(ctx context.Context, premises int64) ([]string, error) {
+	names := make([]string, 0)
+	err := s.pool.QueryRow(ctx, `SELECT ARRAY(
+		SELECT CASE WHEN pe.id IS NOT NULL THEN concat_ws(' ',pe.last_name,pe.first_name,pe.middle_name) ELSE le.name END
+		FROM ownerships o
+		JOIN premises p ON p.id=o.premises_id
+		JOIN buildings b ON b.id=p.building_id
+		JOIN organizations org ON org.id=b.organization_id
+		LEFT JOIN persons pe ON pe.id=o.person_id AND pe.deleted_at IS NULL
+		LEFT JOIN legal_entities le ON le.id=o.legal_entity_id AND le.deleted_at IS NULL
+		WHERE p.id=$1 AND p.kind IN ('apartment','parking_space','commercial')
+		AND p.deleted_at IS NULL AND b.deleted_at IS NULL AND org.deleted_at IS NULL AND o.deleted_at IS NULL
+		AND (pe.id IS NOT NULL OR le.id IS NOT NULL)
+		AND o.valid_from<=`+gateToday+` AND (o.valid_to IS NULL OR o.valid_to>=`+gateToday+`)
+		ORDER BY o.valid_from,o.id
+	)`, premises).Scan(&names)
+	return names, mapErr(err)
+}

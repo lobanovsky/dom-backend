@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"sort"
 
 	"dom-backend/internal/model"
@@ -313,4 +314,25 @@ func (s *Gate) ProcessExpiredServiceAccesses(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (s *Gate) LookupGateVehicle(ctx context.Context, plate string) ([]model.GateVehicleLookupEntry, error) {
+	// Сопоставляем без пробелов и дефисов, у букв госномера учитываем похожие латинские символы.
+	const normalize = `translate(regexp_replace(lower(%s), '[[:space:]-]+', '', 'g'), 'abcehkmoptxy', 'авсенкмортху')`
+	match := func(column string) string {
+		return "strpos(" + fmt.Sprintf(normalize, column) + "," + fmt.Sprintf(normalize, "$1::text") + ")>0"
+	}
+	return collect[model.GateVehicleLookupEntry](s.pool.Query(ctx, gateView+`SELECT DISTINCT g.zone,'property' source,g.recipient_name name,
+CASE g.premises_kind WHEN 'parking_space' THEN 'Машиноместо ' WHEN 'commercial' THEN 'Коммерческое помещение ' ELSE 'Квартира ' END || g.premises_number || ', ' || g.address location,
+g.premises_id,g.building_id,g.premises_kind,g.premises_number,g.effective_status status,(g.active OR g.status='revoke_requested') on_device,''::text sync_error,
+v.plate_number,v.brand
+FROM gate_view g JOIN gate_request_vehicles rv ON rv.request_id=g.id JOIN gate_vehicles v ON v.id=rv.vehicle_id
+WHERE (g.active OR g.status='revoke_requested' OR g.effective_status='pending') AND `+match("v.plate_number")+`
+UNION ALL
+SELECT z.zone,'service' source,a.name,'' location,0::bigint,0::bigint,''::text,''::text,
+CASE WHEN z.status='active' THEN 'active' ELSE 'revoke_pending' END,z.status='active',COALESCE(z.sync_error,''),
+a.vehicle_plate,a.vehicle_brand
+FROM gate_service_access_zones z JOIN gate_service_accesses a ON a.id=z.access_id
+WHERE z.status IN('active','revoke_pending') AND (z.status<>'active' OR a.valid_until IS NULL OR a.valid_until>=`+gateToday+`) AND `+match("a.vehicle_plate")+`
+ORDER BY plate_number,zone,source,location,name`, plate))
 }

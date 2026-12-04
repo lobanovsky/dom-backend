@@ -411,3 +411,9 @@ func (v GateBatchInput) Validate() error {
 	contact.Normalize()
 	return contact.Validate()
 }
+
+type GateVehicleLookupEntry struct {
+	GatePhoneLookupEntry
+	PlateNumber string `json:"plate_number" db:"plate_number"`
+	Brand       string `json:"brand" db:"brand"`
+}

@@ -73,6 +73,39 @@ func (h gateHandlers) registerService(mux *http.ServeMux) {
 }
 
 func (h gateHandlers) lookupPhone(w http.ResponseWriter, r *http.Request) {
+	plate := strings.TrimSpace(r.URL.Query().Get("vehicle"))
+	if plate != "" {
+		if r.URL.Query().Get("phone") != "" || r.URL.Query().Get("recipient") != "" {
+			writeError(w, 400, "Введите только один параметр поиска")
+			return
+		}
+		part := strings.Map(func(r rune) rune {
+			if unicode.IsSpace(r) || r == '-' {
+				return -1
+			}
+			return r
+		}, plate)
+		if len([]rune(part)) < 2 || len([]rune(plate)) > 24 || strings.IndexFunc(part, func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		}) >= 0 {
+			writeError(w, 400, "Введите не менее двух букв или цифр госномера")
+			return
+		}
+		s, ok := h.s.(interface {
+			LookupGateVehicle(context.Context, string) ([]model.GateVehicleLookupEntry, error)
+		})
+		if !ok {
+			writeError(w, 503, "Поиск по автомобилям недоступен")
+			return
+		}
+		items, err := s.LookupGateVehicle(r.Context(), part)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"items": items})
+		return
+	}
 	s, ok := h.s.(gatePhoneLookupStore)
 	if !ok {
 		writeError(w, http.StatusServiceUnavailable, "Поиск доступов недоступен")

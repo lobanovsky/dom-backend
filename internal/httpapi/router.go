@@ -10,14 +10,15 @@ import (
 )
 
 type Deps struct {
-	SendHotWaterReport func(context.Context, time.Time, []byte) error
-	Residents          ResidentStore
-	ResidentRequests   ResidentRequestStore
-	Gate               GateStore
-	EldesReadToken     string
-	ResidentOptions    ResidentOptions
-	Auth               *auth.Auth
-	Users              UserStore
+	SendHotWaterReport                 func(context.Context, time.Time, []byte) error
+	Residents                          ResidentStore
+	ResidentRequests                   ResidentRequestStore
+	Gate                               GateStore
+	EldesReadToken                     string
+	EldesHistoryURL, EldesHistoryToken string
+	ResidentOptions                    ResidentOptions
+	Auth                               *auth.Auth
+	Users                              UserStore
 
 	Organizations  OrganizationStore
 	Buildings      BuildingStore
@@ -89,6 +90,7 @@ func NewRouter(d Deps) http.Handler {
 	api := http.NewServeMux()
 	if d.Gate != nil {
 		gateHandlers{d.Gate}.registerAdmin(api)
+		api.HandleFunc("GET /api/v1/gate-access/passage-overview", gatePassages(d.EldesHistoryURL, d.EldesHistoryToken))
 		gateHandlers{d.Gate}.registerService(api)
 	}
 	if d.MeterReadingExport != nil {

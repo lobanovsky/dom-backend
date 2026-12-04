@@ -95,6 +95,7 @@ jobs:
           TAG: ${{ needs.publish.outputs.tag }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ELDES_API_URL: ${{ secrets.ELDES_API_URL }}
+          ELDES_HISTORY_READ_TOKEN: ${{ secrets.ELDES_HISTORY_READ_TOKEN }}
           ELDES_ACCESS_READ_TOKEN: ${{ secrets.ELDES_ACCESS_READ_TOKEN }}
           GATE_ACCESS_INTEGRATION_TOKEN: ${{ secrets.GATE_ACCESS_INTEGRATION_TOKEN }}
           ADMIN_USERNAME: ${{ secrets.ADMIN_USERNAME }}
@@ -124,6 +125,7 @@ jobs:
             echo "TAG=$TAG"
             echo "DATABASE_URL=$DATABASE_URL"
             echo "ELDES_API_URL=${ELDES_API_URL:-https://gate-backend.housekpr.ru/api/integration/gate-access}"
+            echo "ELDES_HISTORY_READ_TOKEN=$ELDES_HISTORY_READ_TOKEN"
             echo "ELDES_ACCESS_READ_TOKEN=$ELDES_ACCESS_READ_TOKEN"
             echo "GATE_ACCESS_INTEGRATION_TOKEN=$GATE_ACCESS_INTEGRATION_TOKEN"
             echo "ADMIN_USERNAME=$ADMIN_USERNAME"

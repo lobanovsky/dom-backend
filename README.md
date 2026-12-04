@@ -617,3 +617,5 @@ Workflow `.github/workflows/build-and-deploy-backend.yml` запускается
 ### Чтение прав для приложения ELDES
 
 `GET /api/v1/integration/eldes/access?phone=...` принимает Bearer `ELDES_ACCESS_READ_TOKEN` (не менее 32 символов, отдельно от ключа синхронизации). Возвращает `zones` и `labels` по действующим правам жителя или служебного телефона. ELDES вызывает API через внутреннюю сеть `eldes-dom-network`.
+
+В админке `GET /api/v1/gate-access/passage-overview?phone=...` возвращает до пяти последних успешных открытий, первое и общее количество из журнала ELDES. Dom читает журнал по внутренней сети с отдельным секретом `ELDES_HISTORY_READ_TOKEN`. Маршрут доступен только администратору.

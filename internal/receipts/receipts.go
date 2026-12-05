@@ -32,7 +32,7 @@ func Supported(kind string) bool     { return suffix(kind) != "" }
 
 func suffix(kind string) string {
 	switch kind {
-	case "apartment":
+	case "apartment", "commercial":
 		return "кв"
 	case "parking_space":
 		return "мм"

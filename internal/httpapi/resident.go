@@ -57,6 +57,7 @@ type residentHandlers struct {
 	store    ResidentStore
 	gate     GateStore
 	requests ResidentRequestStore
+	receipts residentReceiptHandlers
 	options  ResidentOptions
 	mu       sync.Mutex
 	limits   map[string]residentLimit
@@ -109,6 +110,9 @@ func (h *residentHandlers) register(mux, admin *http.ServeMux) {
 	}
 	private.HandleFunc("GET /api/v1/resident/me", h.me)
 	private.HandleFunc("GET /api/v1/resident/properties", h.properties)
+	if h.receipts.archive != nil && h.receipts.accounts != nil {
+		private.HandleFunc("GET /api/v1/resident/properties/{id}/receipt", h.receipts.latest)
+	}
 	private.HandleFunc("GET /api/v1/resident/debts", h.debts)
 	private.HandleFunc("GET /api/v1/resident/meters", h.meters)
 	private.HandleFunc("GET /api/v1/resident/windows", h.windows)

@@ -328,7 +328,7 @@ func (s *Residents) Profile(ctx context.Context, person int64) (model.Person, er
 	return NewPersons(s.pool).Get(ctx, person)
 }
 func (s *Residents) Properties(ctx context.Context, person int64) ([]model.ResidentProperty, error) {
-	return collect[model.ResidentProperty](s.pool.Query(ctx, `SELECT p.id,p.building_id,p.kind,p.number,p.entrance,p.floor,p.total_area,p.living_area,p.rooms,p.cadastral_number,p.created_at,p.updated_at,p.deleted_at,b.address,k.name AS kind_name,o.share_num,o.share_den
+	return collect[model.ResidentProperty](s.pool.Query(ctx, `SELECT p.id,p.building_id,p.kind,p.number,p.entrance,p.floor,p.total_area,p.living_area,p.rooms,p.cadastral_number,p.created_at,p.updated_at,p.deleted_at,b.address,k.name AS kind_name,o.share_num,o.share_den,o.valid_from AS owned_since
  FROM premises p JOIN buildings b ON b.id=p.building_id JOIN premises_kinds k ON k.code=p.kind
  JOIN ownerships o ON o.premises_id=p.id AND o.person_id=$1 AND o.deleted_at IS NULL
  AND o.valid_from<=(now() AT TIME ZONE 'Europe/Moscow')::date AND (o.valid_to IS NULL OR o.valid_to>=(now() AT TIME ZONE 'Europe/Moscow')::date)

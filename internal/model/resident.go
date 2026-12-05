@@ -12,10 +12,11 @@ type ResidentAccount struct {
 
 type ResidentProperty struct {
 	Premises
-	Address  string `json:"address" db:"address"`
-	KindName string `json:"kind_name" db:"kind_name"`
-	ShareNum int    `json:"share_num" db:"share_num"`
-	ShareDen int    `json:"share_den" db:"share_den"`
+	OwnedSince Date   `json:"-" db:"owned_since"`
+	Address    string `json:"address" db:"address"`
+	KindName   string `json:"kind_name" db:"kind_name"`
+	ShareNum   int    `json:"share_num" db:"share_num"`
+	ShareDen   int    `json:"share_den" db:"share_den"`
 }
 
 // ResidentDebtSummary — задолженность по действующим объектам собственника на дату последнего импорта.

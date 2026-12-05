@@ -111,7 +111,7 @@ func NewRouter(d Deps) http.Handler {
 	api.HandleFunc("GET /api/v1/auth/me", a.me)
 	api.HandleFunc("PUT /api/v1/auth/password", a.changePassword)
 	if d.Residents != nil {
-		h := &residentHandlers{store: d.Residents, options: d.ResidentOptions, gate: d.Gate, requests: d.ResidentRequests}
+		h := &residentHandlers{store: d.Residents, options: d.ResidentOptions, gate: d.Gate, requests: d.ResidentRequests, receipts: residentReceiptHandlers{d.Receipts, d.PremisesAccounts, d.Residents}}
 		h.register(mux, api)
 	}
 	userHandlers{d.Users, a}.register(api)

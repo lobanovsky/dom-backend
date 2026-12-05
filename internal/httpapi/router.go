@@ -7,9 +7,11 @@ import (
 
 	"dom-backend/internal/auth"
 	"dom-backend/internal/model"
+	"dom-backend/internal/receipts"
 )
 
 type Deps struct {
+	Receipts                           *receipts.Archive
 	SendHotWaterReport                 func(context.Context, time.Time, []byte) error
 	Residents                          ResidentStore
 	ResidentRequests                   ResidentRequestStore
@@ -119,6 +121,9 @@ func NewRouter(d Deps) http.Handler {
 	personsReportHandlers{d.PersonsReport}.register(api)
 	premisesHandlers{d.Premises}.register(api)
 	premisesNestedHandlers{d.PremisesOwnerships, d.PremisesAccounts}.register(api)
+	if d.Receipts != nil && d.Premises != nil && d.PremisesAccounts != nil {
+		registerReceipts(api, d.Receipts, d.Premises, d.PremisesAccounts)
+	}
 	importHandlers{d.Importer}.register(api)
 	propertiesHandlers{d.Properties}.register(api)
 	paymentRegistryHandlers{d.PaymentRegistries}.register(api)

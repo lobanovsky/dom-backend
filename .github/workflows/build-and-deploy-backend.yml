@@ -125,6 +125,7 @@ jobs:
             echo "TAG=$TAG"
             echo "DATABASE_URL=$DATABASE_URL"
             echo "ELDES_API_URL=${ELDES_API_URL:-https://gate-backend.housekpr.ru/api/integration/gate-access}"
+            echo "RECEIPTS_HOST_PATH=/home/mr17dom1/projects/house/housekeeper-backend/receipts"
             echo "ELDES_HISTORY_READ_TOKEN=$ELDES_HISTORY_READ_TOKEN"
             echo "ELDES_ACCESS_READ_TOKEN=$ELDES_ACCESS_READ_TOKEN"
             echo "GATE_ACCESS_INTEGRATION_TOKEN=$GATE_ACCESS_INTEGRATION_TOKEN"

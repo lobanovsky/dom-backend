@@ -22,6 +22,7 @@ import (
 	"dom-backend/internal/logx"
 	"dom-backend/internal/mailfetch"
 	"dom-backend/internal/mailsync"
+	"dom-backend/internal/receipts"
 	"dom-backend/internal/registryimport"
 	"dom-backend/internal/residentmail"
 	"dom-backend/internal/sberapi"
@@ -275,6 +276,7 @@ func run(log *slog.Logger) error {
 			OutgoingPayments:     store.NewOutgoingPayments(pool),
 			PremisesOwnerships:   ownerships,
 			PremisesAccounts:     accounts,
+			Receipts:             receipts.New("/receipts"),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

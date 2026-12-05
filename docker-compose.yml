@@ -11,6 +11,7 @@ services:
       # журнал ещё и в файл на хосте (./logs), чтобы он не пропадал при пересоздании контейнера
       LOG_FILE: /logs/dom-backend.log
     volumes:
+      - ${RECEIPTS_HOST_PATH:-./receipts}:/receipts:ro
       - ./logs:/logs
       # сертификат и секреты Sber API (по желанию), см. private/sber/instruction
       - ./secrets:/secrets:ro

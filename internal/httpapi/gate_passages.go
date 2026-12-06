@@ -27,7 +27,7 @@ type gatePassagePhones interface {
 }
 
 func gatePassages(baseURL, token string, phones gatePassagePhones) http.HandlerFunc {
-	fetch := eldesHistory(baseURL, token)
+	fetch := eldesHistory(baseURL, token, http.MethodGet, 5*time.Second)
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		role := currentUser(r).Role
@@ -67,8 +67,8 @@ func gatePassages(baseURL, token string, phones gatePassagePhones) http.HandlerF
 }
 
 // eldesHistory передаёт серверный токен только настроенному сервису.
-func eldesHistory(baseURL, token string) func(http.ResponseWriter, *http.Request, string, url.Values, any) bool {
-	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+func eldesHistory(baseURL, token, method string, timeout time.Duration) func(http.ResponseWriter, *http.Request, string, url.Values, any) bool {
+	client := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	endpoint, err := url.Parse(baseURL)
 	configured := err == nil && endpoint.Host != "" && (endpoint.Scheme == "http" || endpoint.Scheme == "https") && len(token) >= 32
 	return func(w http.ResponseWriter, r *http.Request, path string, query url.Values, result any) bool {
@@ -78,7 +78,7 @@ func eldesHistory(baseURL, token string) func(http.ResponseWriter, *http.Request
 		}
 		u := endpoint.JoinPath("/api/integration/event-log", path)
 		u.RawQuery = query.Encode()
-		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u.String(), nil)
+		req, err := http.NewRequestWithContext(r.Context(), method, u.String(), nil)
 		if err != nil {
 			writeError(w, 502, "Журнал ELDES недоступен")
 			return false

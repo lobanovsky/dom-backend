@@ -49,7 +49,7 @@ func gateGuardAllowed(method, path string) bool {
 		}
 		return gateEventPath.MatchString(path) || gateSchemeOwnerPath.MatchString(path) || guardResidentRequestPath.MatchString(path)
 	}
-	return method == http.MethodPost && guardResidentRequestStatusPath.MatchString(path)
+	return method == http.MethodPost && (path == "/api/v1/gate-access/passage-log/sync" || guardResidentRequestStatusPath.MatchString(path))
 }
 func (h gateHandlers) registerAdmin(mux *http.ServeMux) {
 	wrap := func(fn http.HandlerFunc) http.HandlerFunc {

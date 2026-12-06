@@ -97,6 +97,7 @@ func NewRouter(d Deps) http.Handler {
 		gateHandlers{d.Gate}.registerService(api)
 		if names, ok := d.Gate.(gatePassageNames); ok {
 			api.HandleFunc("GET /api/v1/gate-access/passage-log", gatePassageLog(d.EldesHistoryURL, d.EldesHistoryToken, names))
+			api.HandleFunc("POST /api/v1/gate-access/passage-log/sync", syncGatePassageLog(d.EldesHistoryURL, d.EldesHistoryToken))
 		}
 	}
 	if d.MeterReadingExport != nil {

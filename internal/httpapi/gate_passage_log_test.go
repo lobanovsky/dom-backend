@@ -76,3 +76,44 @@ func TestGatePassageLog(t *testing.T) {
 		t.Fatal("unexpected lookups or guard route permissions")
 	}
 }
+
+func TestSyncGatePassageLog(t *testing.T) {
+	token := strings.Repeat("x", 32)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.Method != http.MethodPost || r.URL.Path != "/api/integration/event-log/passages/sync" ||
+			r.Header.Get("Authorization") != "Bearer "+token || q.Get("date") != "2026-12-06" ||
+			q.Get("device") != "38344,42668" {
+			t.Error("unexpected ELDES sync request")
+		}
+		_, _ = w.Write([]byte(`{"failedDevices":["42668"]}`))
+	}))
+	defer upstream.Close()
+
+	const path = "/api/v1/gate-access/passage-log/sync"
+	if !gateGuardAllowed(http.MethodPost, path) || gateGuardAllowed(http.MethodDelete, path) {
+		t.Fatal("unexpected guard sync permissions")
+	}
+	handler := syncGatePassageLog(upstream.URL, token)
+	const body = `{"date":"2026-12-06","device":"38344,42668"}`
+	for _, tc := range []struct {
+		role, body string
+		want       int
+	}{
+		{model.RoleViewer, body, 403},
+		{model.RoleGuard, `{"date":"2026-02-31"}`, 400},
+		{model.RoleGuard, body, 200},
+		{model.RoleAdmin, body, 200},
+	} {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(tc.body))
+		req = req.WithContext(context.WithValue(req.Context(), userCtxKey{}, model.User{Role: tc.role}))
+		w := httptest.NewRecorder()
+		handler(w, req)
+		if w.Code != tc.want {
+			t.Fatalf("%s: got %d, want %d", tc.role, w.Code, tc.want)
+		}
+		if tc.want == 200 && !strings.Contains(w.Body.String(), `"failedDevices":["42668"]`) {
+			t.Fatal("sync did not report the failed device")
+		}
+	}
+}

@@ -38,7 +38,7 @@ type gatePassageLogResult struct {
 var passageDeviceIDs = regexp.MustCompile(`^[0-9]{1,20}(,[0-9]{1,20}){0,19}$`)
 
 func gatePassageLog(baseURL, token string, names gatePassageNames) http.HandlerFunc {
-	fetch := eldesHistory(baseURL, token)
+	fetch := eldesHistory(baseURL, token, http.MethodGet, 5*time.Second)
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		role := currentUser(r).Role
@@ -92,6 +92,48 @@ func gatePassageLog(baseURL, token string, names gatePassageNames) http.HandlerF
 			for i := range result.Items {
 				result.Items[i].Name = byPhone[model.NormalizePhone(result.Items[i].Phone)]
 			}
+		}
+		writeJSON(w, 200, result)
+	}
+}
+
+func syncGatePassageLog(baseURL, token string) http.HandlerFunc {
+	fetch := eldesHistory(baseURL, token, http.MethodPost, 55*time.Second)
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		role := currentUser(r).Role
+		if role != model.RoleAdmin && role != model.RoleGuard {
+			writeError(w, 403, "forbidden")
+			return
+		}
+		var input struct {
+			Date   string `json:"date"`
+			Device string `json:"device"`
+		}
+		if !decodeJSON(w, r, &input) {
+			return
+		}
+		if _, err := time.Parse("2006-01-02", input.Date); err != nil {
+			writeError(w, 400, "Укажите дату в формате ГГГГ-ММ-ДД")
+			return
+		}
+		query := url.Values{"date": {input.Date}}
+		if input.Device != "" {
+			if !passageDeviceIDs.MatchString(input.Device) {
+				writeError(w, 400, "Некорректный список устройств")
+				return
+			}
+			query.Set("device", input.Device)
+		}
+		var result struct {
+			FailedDevices []string `json:"failedDevices"`
+		}
+		if !fetch(w, r, "passages/sync", query, &result) {
+			return
+		}
+		if result.FailedDevices == nil {
+			writeError(w, 502, "Не удалось синхронизировать журнал ELDES")
+			return
 		}
 		writeJSON(w, 200, result)
 	}

@@ -35,7 +35,7 @@ type gatePassageLogResult struct {
 	HasMore bool                  `json:"hasMore"`
 }
 
-var passageDeviceID = regexp.MustCompile(`^[0-9]{1,20}$`)
+var passageDeviceIDs = regexp.MustCompile(`^[0-9]{1,20}(,[0-9]{1,20}){0,19}$`)
 
 func gatePassageLog(baseURL, token string, names gatePassageNames) http.HandlerFunc {
 	fetch := eldesHistory(baseURL, token)
@@ -60,8 +60,8 @@ func gatePassageLog(baseURL, token string, names gatePassageNames) http.HandlerF
 		}
 		query := url.Values{"date": {date}, "limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}}
 		if device != "" {
-			if !passageDeviceID.MatchString(device) {
-				writeError(w, 400, "Некорректное устройство")
+			if !passageDeviceIDs.MatchString(device) {
+				writeError(w, 400, "Некорректный список устройств")
 				return
 			}
 			query.Set("device", device)

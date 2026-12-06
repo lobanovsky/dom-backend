@@ -23,7 +23,7 @@ func TestGatePassageLog(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if r.URL.Path != "/api/integration/event-log/passages" || r.Header.Get("Authorization") != "Bearer "+token ||
-			q.Get("date") != "2026-12-06" || q.Get("device") != "38344" || q.Get("limit") != "10" || q.Get("offset") != "20" {
+			q.Get("date") != "2026-12-06" || q.Get("device") != "38344,42668" || q.Get("limit") != "10" || q.Get("offset") != "20" {
 			t.Error("unexpected ELDES request")
 		}
 		_, _ = w.Write([]byte(`{"items":[{"label":"Original label","phone":"8 (999) 000-00-01"},{"label":"Other label","phone":"79990000001"},{"label":null,"phone":null}],"devices":[],"hasMore":true}`))
@@ -39,13 +39,14 @@ func TestGatePassageLog(t *testing.T) {
 		return map[string]string{"79990000001": "Иван Петров"}, nil
 	}))
 	const path = "/api/v1/gate-access/passage-log"
-	const query = "?date=2026-12-06&device=38344&limit=10&offset=20"
+	const query = "?date=2026-12-06&device=38344,42668&limit=10&offset=20"
 	for _, tc := range []struct {
 		role, query string
 		want        int
 	}{
 		{model.RoleViewer, query, 403},
 		{model.RoleGuard, "?date=2026-12-06&device=38344&limit=101&offset=20", 400},
+		{model.RoleGuard, "?date=2026-12-06&device=38344,,42668&limit=10&offset=20", 400},
 		{model.RoleGuard, query, 200},
 		{model.RoleAdmin, query, 200},
 	} {

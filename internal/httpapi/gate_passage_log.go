@@ -11,8 +11,8 @@ import (
 	"dom-backend/internal/model"
 )
 
-type gatePassageNames interface {
-	PassageNames(context.Context, []string) (map[string]string, error)
+type gatePassageContacts interface {
+	PassageContacts(context.Context, []string, time.Time) (map[string]model.GatePassageContact, error)
 }
 
 type gatePassageLogEntry struct {
@@ -21,12 +21,15 @@ type gatePassageLogEntry struct {
 	Label    string `json:"label"`
 	Phone    string `json:"phone"`
 	Name     string `json:"name"`
+	Method   string `json:"method"`
+	Property string `json:"property"`
 }
 
 type gatePassageDevice struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Direction string `json:"direction"`
+	Zone      string `json:"zone"`
 }
 
 type gatePassageLogResult struct {
@@ -37,7 +40,7 @@ type gatePassageLogResult struct {
 
 var passageDeviceIDs = regexp.MustCompile(`^[0-9]{1,20}(,[0-9]{1,20}){0,19}$`)
 
-func gatePassageLog(baseURL, token string, names gatePassageNames) http.HandlerFunc {
+func gatePassageLog(baseURL, token string, contacts gatePassageContacts) http.HandlerFunc {
 	fetch := eldesHistory(baseURL, token, http.MethodGet, 5*time.Second)
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -48,7 +51,8 @@ func gatePassageLog(baseURL, token string, names gatePassageNames) http.HandlerF
 		}
 		input := r.URL.Query()
 		date, device := input.Get("date"), input.Get("device")
-		if _, err := time.Parse("2006-01-02", date); err != nil {
+		day, err := time.Parse("2006-01-02", date)
+		if err != nil {
 			writeError(w, 400, "Укажите дату в формате ГГГГ-ММ-ДД")
 			return
 		}
@@ -84,13 +88,25 @@ func gatePassageLog(baseURL, token string, names gatePassageNames) http.HandlerF
 			}
 		}
 		if len(phones) > 0 {
-			byPhone, err := names.PassageNames(r.Context(), phones)
+			byPhone, err := contacts.PassageContacts(r.Context(), phones, day)
 			if err != nil {
 				writeErr(w, err)
 				return
 			}
+			zones := make(map[string]string, len(result.Devices))
+			for _, device := range result.Devices {
+				zones[device.ID] = device.Zone
+			}
 			for i := range result.Items {
-				result.Items[i].Name = byPhone[model.NormalizePhone(result.Items[i].Phone)]
+				item := &result.Items[i]
+				contact := byPhone[model.NormalizePhone(item.Phone)]
+				item.Name = contact.Name
+				switch zones[item.DeviceID] {
+				case "courtyard":
+					item.Property = contact.Courtyard
+				case "parking":
+					item.Property = contact.Parking
+				}
 			}
 		}
 		writeJSON(w, 200, result)

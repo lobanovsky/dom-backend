@@ -435,3 +435,10 @@ type GateCatalogVehicle struct {
 	BrandCandidates []string `json:"brand_candidates" db:"brand_candidates"`
 	NeedsReview     bool     `json:"needs_review" db:"needs_review"`
 }
+
+// GatePassageContact — имя и объекты, сопоставленные с телефоном из журнала ELDES.
+type GatePassageContact struct {
+	Name      string `db:"name"`
+	Courtyard string `db:"courtyard"`
+	Parking   string `db:"parking"`
+}

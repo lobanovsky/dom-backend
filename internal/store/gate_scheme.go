@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"dom-backend/internal/model"
 )
@@ -42,13 +43,13 @@ func (s *Gate) SchemeOwnerNames(ctx context.Context, premises int64) ([]string, 
 	return names, mapErr(err)
 }
 
-// PassageNames ищет имена для страницы журнала, отдавая приоритет контактам физлиц.
-func (s *Gate) PassageNames(ctx context.Context, phones []string) (map[string]string, error) {
-	type passageName struct {
+// PassageContacts ищет имя и связанные с номером объекты по зоне проезда.
+func (s *Gate) PassageContacts(ctx context.Context, phones []string, day time.Time) (map[string]model.GatePassageContact, error) {
+	type passageContact struct {
 		Phone string `db:"phone"`
-		Name  string `db:"name"`
+		model.GatePassageContact
 	}
-	rows, err := collect[passageName](s.pool.Query(ctx, `
+	rows, err := collect[passageContact](s.pool.Query(ctx, `
  WITH candidates AS (
   SELECT phone, concat_ws(' ', last_name, first_name, middle_name) name, 1 priority
   FROM persons CROSS JOIN LATERAL unnest(phones) AS n(phone)
@@ -61,15 +62,33 @@ func (s *Gate) PassageNames(ctx context.Context, phones []string) (map[string]st
  ranked AS (
   SELECT phone, btrim(name) name, min(priority) OVER (PARTITION BY phone) best, priority
   FROM candidates WHERE btrim(name)<>''
+ ),
+ names AS (
+  SELECT phone, string_agg(DISTINCT name, ' / ' ORDER BY name) name
+  FROM ranked WHERE priority=best GROUP BY phone
+ ),
+ grants AS (
+  SELECT g.phone, g.zone, CASE p.kind WHEN 'apartment' THEN 'кв.' WHEN 'parking_space' THEN 'мм.' WHEN 'commercial' THEN 'ком.пом.' END || p.number premises_label
+  FROM gate_requests g JOIN premises p ON p.id=g.premises_id
+  WHERE g.phone=ANY($1) AND g.status IN ('approved','revoked') AND p.deleted_at IS NULL
+    AND (g.created_at AT TIME ZONE 'Europe/Moscow')::date <= $2::date
+    AND (g.valid_until IS NULL OR g.valid_until >= $2::date)
+    AND (g.status <> 'revoked' OR (g.updated_at AT TIME ZONE 'Europe/Moscow')::date >= $2::date)
+ ),
+ properties AS (
+  SELECT phone,
+   string_agg(DISTINCT premises_label, ', ' ORDER BY premises_label) FILTER (WHERE zone='courtyard') courtyard,
+   string_agg(DISTINCT premises_label, ', ' ORDER BY premises_label) FILTER (WHERE zone='parking') parking
+  FROM grants GROUP BY phone
  )
- SELECT phone, string_agg(DISTINCT name, ' / ' ORDER BY name) name
- FROM ranked WHERE priority=best GROUP BY phone`, phones))
+ SELECT phone, COALESCE(name,'') name, COALESCE(courtyard,'') courtyard, COALESCE(parking,'') parking
+ FROM names FULL JOIN properties USING(phone)`, phones, day))
 	if err != nil {
 		return nil, err
 	}
-	result := make(map[string]string, len(rows))
+	result := make(map[string]model.GatePassageContact, len(rows))
 	for _, row := range rows {
-		result[row.Phone] = row.Name
+		result[row.Phone] = row.GatePassageContact
 	}
 	return result, nil
 }

@@ -41,3 +41,35 @@ func (s *Gate) SchemeOwnerNames(ctx context.Context, premises int64) ([]string, 
 	)`, premises).Scan(&names)
 	return names, mapErr(err)
 }
+
+// PassageNames ищет имена для страницы журнала, отдавая приоритет контактам физлиц.
+func (s *Gate) PassageNames(ctx context.Context, phones []string) (map[string]string, error) {
+	type passageName struct {
+		Phone string `db:"phone"`
+		Name  string `db:"name"`
+	}
+	rows, err := collect[passageName](s.pool.Query(ctx, `
+ WITH candidates AS (
+  SELECT phone, concat_ws(' ', last_name, first_name, middle_name) name, 1 priority
+  FROM persons CROSS JOIN LATERAL unnest(phones) AS n(phone)
+  WHERE deleted_at IS NULL AND phones && $1::text[] AND phone=ANY($1)
+  UNION ALL
+  SELECT phone, recipient_name, 2 FROM gate_requests WHERE phone=ANY($1) AND status IN ('approved','revoked')
+  UNION ALL
+  SELECT phone, name, 2 FROM gate_service_accesses WHERE phone=ANY($1)
+ ),
+ ranked AS (
+  SELECT phone, btrim(name) name, min(priority) OVER (PARTITION BY phone) best, priority
+  FROM candidates WHERE btrim(name)<>''
+ )
+ SELECT phone, string_agg(DISTINCT name, ' / ' ORDER BY name) name
+ FROM ranked WHERE priority=best GROUP BY phone`, phones))
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]string, len(rows))
+	for _, row := range rows {
+		result[row.Phone] = row.Name
+	}
+	return result, nil
+}

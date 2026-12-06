@@ -27,9 +27,7 @@ type gatePassagePhones interface {
 }
 
 func gatePassages(baseURL, token string, phones gatePassagePhones) http.HandlerFunc {
-	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	endpoint, err := url.Parse(baseURL)
-	configured := err == nil && endpoint.Host != "" && (endpoint.Scheme == "http" || endpoint.Scheme == "https") && len(token) >= 32
+	fetch := eldesHistory(baseURL, token)
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		role := currentUser(r).Role
@@ -57,29 +55,45 @@ func gatePassages(baseURL, token string, phones gatePassagePhones) http.HandlerF
 				return
 			}
 		}
+		var result gatePassageOverview
+		if fetch(w, r, "overview", url.Values{"phone": {phone}}, &result) {
+			if result.Recent == nil {
+				writeError(w, 502, "Журнал ELDES недоступен")
+				return
+			}
+			writeJSON(w, 200, result)
+		}
+	}
+}
+
+// eldesHistory передаёт серверный токен только настроенному сервису.
+func eldesHistory(baseURL, token string) func(http.ResponseWriter, *http.Request, string, url.Values, any) bool {
+	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	endpoint, err := url.Parse(baseURL)
+	configured := err == nil && endpoint.Host != "" && (endpoint.Scheme == "http" || endpoint.Scheme == "https") && len(token) >= 32
+	return func(w http.ResponseWriter, r *http.Request, path string, query url.Values, result any) bool {
 		if !configured {
 			writeError(w, 503, "Журнал ELDES не настроен")
-			return
+			return false
 		}
-		u := endpoint.JoinPath("/api/integration/event-log/overview")
-		u.RawQuery = url.Values{"phone": {phone}}.Encode()
+		u := endpoint.JoinPath("/api/integration/event-log", path)
+		u.RawQuery = query.Encode()
 		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u.String(), nil)
 		if err != nil {
 			writeError(w, 502, "Журнал ELDES недоступен")
-			return
+			return false
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		response, err := client.Do(req)
 		if err != nil {
 			writeError(w, 502, "Журнал ELDES недоступен")
-			return
+			return false
 		}
 		defer response.Body.Close()
-		var result gatePassageOverview
-		if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 65536)).Decode(&result) != nil || result.Recent == nil {
+		if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 256<<10)).Decode(result) != nil {
 			writeError(w, 502, "Журнал ELDES недоступен")
-			return
+			return false
 		}
-		writeJSON(w, 200, result)
+		return true
 	}
 }

@@ -42,7 +42,7 @@ func gateGuardAllowed(method, path string) bool {
 	if method == "GET" || method == "HEAD" {
 		switch path {
 		case "/api/v1/gate-access", "/api/v1/gate-access/pending-count", "/api/v1/gate-access/lookup",
-			"/api/v1/gate-access/passage-overview", "/api/v1/gate-access/scheme/buildings",
+			"/api/v1/gate-access/passage-overview", "/api/v1/gate-access/passage-log", "/api/v1/gate-access/scheme/buildings",
 			"/api/v1/gate-access/scheme/premises", "/api/v1/gate-service-accesses", "/api/v1/gate-vehicle-catalog",
 			"/api/v1/resident-requests", "/api/v1/resident-requests/open-count":
 			return true

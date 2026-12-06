@@ -95,6 +95,9 @@ func NewRouter(d Deps) http.Handler {
 		phones, _ := d.Gate.(gatePassagePhones)
 		api.HandleFunc("GET /api/v1/gate-access/passage-overview", gatePassages(d.EldesHistoryURL, d.EldesHistoryToken, phones))
 		gateHandlers{d.Gate}.registerService(api)
+		if names, ok := d.Gate.(gatePassageNames); ok {
+			api.HandleFunc("GET /api/v1/gate-access/passage-log", gatePassageLog(d.EldesHistoryURL, d.EldesHistoryToken, names))
+		}
 	}
 	if d.MeterReadingExport != nil {
 		api.HandleFunc("GET /api/v1/meter-readings/export", meterExportHandlers{d.MeterReadingExport}.export)

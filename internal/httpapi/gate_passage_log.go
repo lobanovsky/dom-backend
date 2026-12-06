@@ -1,0 +1,98 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"time"
+
+	"dom-backend/internal/model"
+)
+
+type gatePassageNames interface {
+	PassageNames(context.Context, []string) (map[string]string, error)
+}
+
+type gatePassageLogEntry struct {
+	DateTime string `json:"dateTime"`
+	DeviceID string `json:"deviceId"`
+	Label    string `json:"label"`
+	Phone    string `json:"phone"`
+	Name     string `json:"name"`
+}
+
+type gatePassageDevice struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Direction string `json:"direction"`
+}
+
+type gatePassageLogResult struct {
+	Items   []gatePassageLogEntry `json:"items"`
+	Devices []gatePassageDevice   `json:"devices"`
+	HasMore bool                  `json:"hasMore"`
+}
+
+var passageDeviceID = regexp.MustCompile(`^[0-9]{1,20}$`)
+
+func gatePassageLog(baseURL, token string, names gatePassageNames) http.HandlerFunc {
+	fetch := eldesHistory(baseURL, token)
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		role := currentUser(r).Role
+		if role != model.RoleAdmin && role != model.RoleGuard {
+			writeError(w, 403, "forbidden")
+			return
+		}
+		input := r.URL.Query()
+		date, device := input.Get("date"), input.Get("device")
+		if _, err := time.Parse("2006-01-02", date); err != nil {
+			writeError(w, 400, "Укажите дату в формате ГГГГ-ММ-ДД")
+			return
+		}
+		limit, limitErr := strconv.Atoi(input.Get("limit"))
+		offset, offsetErr := strconv.Atoi(input.Get("offset"))
+		if limitErr != nil || limit < 1 || limit > 100 || offsetErr != nil || offset < 0 || offset > 100_000 {
+			writeError(w, 400, "Некорректные параметры страницы")
+			return
+		}
+		query := url.Values{"date": {date}, "limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}}
+		if device != "" {
+			if !passageDeviceID.MatchString(device) {
+				writeError(w, 400, "Некорректное устройство")
+				return
+			}
+			query.Set("device", device)
+		}
+		var result gatePassageLogResult
+		if !fetch(w, r, "passages", query, &result) {
+			return
+		}
+		if result.Items == nil || result.Devices == nil || len(result.Items) > limit {
+			writeError(w, 502, "Журнал ELDES недоступен")
+			return
+		}
+		phones := make([]string, 0, len(result.Items))
+		seen := make(map[string]bool)
+		for _, item := range result.Items {
+			phone := model.NormalizePhone(item.Phone)
+			if eldesPhonePattern.MatchString(phone) && !seen[phone] {
+				phones = append(phones, phone)
+				seen[phone] = true
+			}
+		}
+		if len(phones) > 0 {
+			byPhone, err := names.PassageNames(r.Context(), phones)
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			for i := range result.Items {
+				result.Items[i].Name = byPhone[model.NormalizePhone(result.Items[i].Phone)]
+			}
+		}
+		writeJSON(w, 200, result)
+	}
+}

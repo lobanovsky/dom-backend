@@ -60,11 +60,15 @@ func (v *GateServiceAccessInput) Normalize() {
 	v.VehicleBrand = strings.TrimSpace(v.VehicleBrand)
 	v.Comment = strings.TrimSpace(v.Comment)
 }
+func ValidGateServiceAccessName(name string) bool {
+	return name != "" && len([]rune(name)) <= 120 && strings.IndexFunc(name, unicode.IsControl) < 0
+}
+
 func (v GateServiceAccessInput) Validate() error {
 	if v.Category != "staff" && v.Category != "contractor" && v.Category != "special_vehicle" {
 		return invalid("category", "is invalid")
 	}
-	if v.Name == "" || len([]rune(v.Name)) > 120 || len(v.Comment) > 1000 || strings.IndexFunc(v.Name+v.Comment+v.VehicleBrand+v.VehiclePlate, unicode.IsControl) >= 0 {
+	if !ValidGateServiceAccessName(v.Name) || len(v.Comment) > 1000 || strings.IndexFunc(v.Comment+v.VehicleBrand+v.VehiclePlate, unicode.IsControl) >= 0 {
 		return invalid("name", "or comment is invalid")
 	}
 	if len(v.Phone) < 10 || len(v.Phone) > 15 {

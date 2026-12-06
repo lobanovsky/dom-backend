@@ -12,6 +12,7 @@ type gateServiceStore interface {
 	ServiceAccesses(context.Context) ([]model.GateServiceAccess, error)
 	CreateServiceAccess(context.Context, model.User, model.GateServiceAccessInput) (model.GateServiceAccess, error)
 	RevokeServiceZone(context.Context, model.User, int64, string) error
+	RenameServiceAccess(context.Context, int64, string) error
 }
 
 type gatePhoneLookupStore interface {
@@ -64,6 +65,23 @@ func (h gateHandlers) registerService(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, 201, item)
+	}))
+	mux.HandleFunc("PUT /api/v1/gate-service-accesses/{id}/name", admin(func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		var in struct {
+			Name string `json:"name"`
+		}
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		if err := s.RenameServiceAccess(r.Context(), id, in.Name); err != nil {
+			writeErr(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	mux.HandleFunc("POST /api/v1/gate-service-accesses/{id}/{zone}/revoke", admin(func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)

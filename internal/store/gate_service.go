@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"sort"
+	"strings"
 
 	"dom-backend/internal/model"
 	"github.com/jackc/pgx/v5"
@@ -201,6 +202,25 @@ func slicesSort(v []string) {
 			v[j], v[j-1] = v[j-1], v[j]
 		}
 	}
+}
+
+// RenameServiceAccess обновляет описание во всех записях, объединённых по телефону.
+func (s *Gate) RenameServiceAccess(ctx context.Context, id int64, name string) error {
+	name = strings.TrimSpace(name)
+	if !model.ValidGateServiceAccessName(name) {
+		return invalid("name: must contain 1 to 120 characters without control characters")
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE gate_service_accesses AS target SET name=$2, updated_at=now()
+		FROM gate_service_accesses AS original
+		WHERE original.id=$1 AND target.phone=original.phone`, id, name)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return &Error{ErrNotFound, "not found"}
+	}
+	return nil
 }
 
 func (s *Gate) RevokeServiceZone(ctx context.Context, user model.User, id int64, zone string) error {

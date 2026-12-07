@@ -227,7 +227,7 @@ func outgoingPaymentFilter(w http.ResponseWriter, r *http.Request) (model.Outgoi
 		Texts:  []string{"q", "exclude_category_ids"},
 		Dates:  []string{"date_from", "date_to"},
 		Floats: []string{"amount_from", "amount_to"},
-		Bools:  []string{"unlinked"},
+		Bools:  []string{"unlinked", "exclude_uncategorized"},
 	})
 	if !ok {
 		return model.OutgoingPaymentFilter{}, p, false
@@ -245,7 +245,7 @@ func outgoingPaymentFilter(w http.ResponseWriter, r *http.Request) (model.Outgoi
 	}
 	unlinked := p.Bool("unlinked")
 	return model.OutgoingPaymentFilter{Unlinked: unlinked != nil && *unlinked,
-		Deleted: p.Deleted, BankAccountID: p.Int("bank_account_id"), CategoryID: p.Int("category_id"), ExcludedCategoryIDs: excluded, StatementID: p.Int("statement_id"),
+		Deleted: p.Deleted, BankAccountID: p.Int("bank_account_id"), CategoryID: p.Int("category_id"), ExcludedCategoryIDs: excluded, ExcludeUncategorized: isTrue(p.Bool("exclude_uncategorized")), StatementID: p.Int("statement_id"),
 		DateFrom: p.Date("date_from"), DateTo: p.Date("date_to"),
 		AmountFrom: p.Float("amount_from"), AmountTo: p.Float("amount_to"), Q: p.Text("q"),
 	}, p, true

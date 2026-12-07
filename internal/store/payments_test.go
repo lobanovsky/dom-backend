@@ -173,6 +173,12 @@ func TestBankAccountsAndPayments(t *testing.T) {
 	if err != nil || len(filtered) != 2 || filtered[0].ID != keepID || filtered[1].ID != o1.ID {
 		t.Errorf("outgoing list with exclusions: %+v, err = %v", filtered, err)
 	}
+	filtered, err = out.List(ctx, model.OutgoingPaymentFilter{
+		BankAccountID: &bank.ID, ExcludedCategoryIDs: excluded, ExcludeUncategorized: true,
+	}, 50, 0)
+	if err != nil || len(filtered) != 1 || filtered[0].ID != keepID {
+		t.Errorf("outgoing list without uncategorized payments: %+v, err = %v", filtered, err)
+	}
 	// удаление категории снимает её с платежей
 	if err := cats.Delete(ctx, cat.ID); err != nil {
 		t.Fatalf("delete category with payments: %v", err)

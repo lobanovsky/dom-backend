@@ -136,8 +136,9 @@ func (s *OutgoingPayments) List(ctx context.Context, f model.OutgoingPaymentFilt
 		   AND ($11::bigint IS NULL OR statement_id = $11)
 		   AND (NOT $12 OR category_id IS NULL)
 		   AND (category_id IS NULL OR NOT COALESCE(category_id = ANY($13::bigint[]), false))
+		   AND (NOT $14 OR category_id IS NOT NULL)
 		 ORDER BY payment_date DESC, id DESC LIMIT $9 OFFSET $10`,
-		f.BankAccountID, f.CategoryID, f.DateFrom, f.DateTo, f.AmountFrom, f.AmountTo, likePattern(f.Q), f.Deleted, limit, offset, f.StatementID, f.Unlinked, f.ExcludedCategoryIDs))
+		f.BankAccountID, f.CategoryID, f.DateFrom, f.DateTo, f.AmountFrom, f.AmountTo, likePattern(f.Q), f.Deleted, limit, offset, f.StatementID, f.Unlinked, f.ExcludedCategoryIDs, f.ExcludeUncategorized))
 }
 
 func (s *OutgoingPayments) Get(ctx context.Context, id int64) (model.OutgoingPayment, error) {

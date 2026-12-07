@@ -112,31 +112,33 @@ type PaymentExportFilter struct {
 }
 
 type OutgoingPaymentFilter struct {
-	Deleted             bool
-	BankAccountID       *int64
-	StatementID         *int64
-	CategoryID          *int64
-	ExcludedCategoryIDs []int64
-	DateFrom            *Date
-	DateTo              *Date
-	AmountFrom          *float64
-	AmountTo            *float64
-	Q                   *string // подстрока в получателе, назначении, комментарии, номере документа
-	Unlinked            bool    // только платежи без категории
+	Deleted              bool
+	BankAccountID        *int64
+	StatementID          *int64
+	CategoryID           *int64
+	ExcludedCategoryIDs  []int64
+	ExcludeUncategorized bool
+	DateFrom             *Date
+	DateTo               *Date
+	AmountFrom           *float64
+	AmountTo             *float64
+	Q                    *string // подстрока в получателе, назначении, комментарии, номере документа
+	Unlinked             bool    // только платежи без категории
 }
 
 // AssignmentScope — какие входящие платежи участвуют в определении лицевых счетов (те же фильтры, что у списка платежей).
 type AssignmentScope struct {
-	BankAccountID       *int64   `json:"bank_account_id,omitempty"`
-	RegistryID          *int64   `json:"registry_id,omitempty"`
-	StatementID         *int64   `json:"statement_id,omitempty"`
-	CategoryID          *int64   `json:"category_id,omitempty"`
-	ExcludedCategoryIDs []int64  `json:"exclude_category_ids,omitempty"`
-	DateFrom            *Date    `json:"date_from,omitempty"`
-	DateTo              *Date    `json:"date_to,omitempty"`
-	AmountFrom          *float64 `json:"amount_from,omitempty"`
-	AmountTo            *float64 `json:"amount_to,omitempty"`
-	Q                   *string  `json:"q,omitempty"`
+	BankAccountID        *int64   `json:"bank_account_id,omitempty"`
+	RegistryID           *int64   `json:"registry_id,omitempty"`
+	StatementID          *int64   `json:"statement_id,omitempty"`
+	CategoryID           *int64   `json:"category_id,omitempty"`
+	ExcludedCategoryIDs  []int64  `json:"exclude_category_ids,omitempty"`
+	ExcludeUncategorized bool     `json:"exclude_uncategorized,omitempty"`
+	DateFrom             *Date    `json:"date_from,omitempty"`
+	DateTo               *Date    `json:"date_to,omitempty"`
+	AmountFrom           *float64 `json:"amount_from,omitempty"`
+	AmountTo             *float64 `json:"amount_to,omitempty"`
+	Q                    *string  `json:"q,omitempty"`
 }
 
 type MeterFilter struct {

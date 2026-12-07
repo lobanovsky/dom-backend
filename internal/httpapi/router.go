@@ -156,6 +156,7 @@ func NewRouter(d Deps) http.Handler {
 	crudHandlers[model.ServiceNorm, model.ServiceNormFilter]{path: "/api/v1/service-norms", store: d.ServiceNorms, filter: serviceNormFilter}.register(api)
 	crudHandlers[model.MeterReading, model.MeterReadingFilter]{path: "/api/v1/meter-readings", store: d.MeterReadings, filter: meterReadingFilter, prepare: func(r *model.MeterReading) { r.SetDefaults() }}.register(api)
 	paymentExcelHandlers{d.IncomingPayments, d.OutgoingPayments, d.BankAccounts, d.PaymentCategories}.register(api)
+	api.HandleFunc("GET /api/v1/outgoing-payments/report", outgoingReport(d.OutgoingPayments, d.PaymentCategories))
 	crudHandlers[model.IncomingPayment, model.IncomingPaymentFilter]{path: "/api/v1/incoming-payments", store: d.IncomingPayments, filter: incomingPaymentFilter}.register(api)
 	crudHandlers[model.OutgoingPayment, model.OutgoingPaymentFilter]{path: "/api/v1/outgoing-payments", store: d.OutgoingPayments, filter: outgoingPaymentFilter}.register(api)
 	personHandlers{d.Persons}.register(api)

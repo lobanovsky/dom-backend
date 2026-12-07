@@ -145,6 +145,34 @@ func TestBankAccountsAndPayments(t *testing.T) {
 	if items, err := out.List(ctx, model.OutgoingPaymentFilter{BankAccountID: &bank.ID, Q: ptr("лифт")}, 50, 0); err != nil || len(items) != 1 || items[0].Amount != 15000.5 {
 		t.Errorf("outgoing list: %+v, err = %v", items, err)
 	}
+	var excluded []int64
+	keepID := o1.ID
+	for i, name := range []string{"РСО", "ФНС", "Прочее"} {
+		category, err := cats.Create(ctx, model.PaymentCategory{Name: "pay-test " + name, Direction: "outgoing"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanup(t, pool, "payment_categories", category.ID)
+		payment, err := out.Create(ctx, model.OutgoingPayment{
+			BankAccountID: bank.ID, PaymentDate: date(2026, 1, 21), Amount: 100, RecipientName: name, CategoryID: &category.ID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanup(t, pool, "outgoing_payments", payment.ID)
+		if i < 2 {
+			excluded = append(excluded, category.ID)
+		} else {
+			keepID = payment.ID
+		}
+	}
+	filtered, err := out.List(ctx, model.OutgoingPaymentFilter{
+		BankAccountID: &bank.ID, ExcludedCategoryIDs: excluded,
+		DateFrom: ptr(date(2026, 1, 1)), DateTo: ptr(date(2026, 12, 31)),
+	}, 50, 0)
+	if err != nil || len(filtered) != 2 || filtered[0].ID != keepID || filtered[1].ID != o1.ID {
+		t.Errorf("outgoing list with exclusions: %+v, err = %v", filtered, err)
+	}
 	// удаление категории снимает её с платежей
 	if err := cats.Delete(ctx, cat.ID); err != nil {
 		t.Fatalf("delete category with payments: %v", err)

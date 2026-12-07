@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"dom-backend/internal/model"
@@ -223,7 +224,7 @@ func incomingPaymentFilter(w http.ResponseWriter, r *http.Request) (model.Incomi
 func outgoingPaymentFilter(w http.ResponseWriter, r *http.Request) (model.OutgoingPaymentFilter, listParams, bool) {
 	p, ok := parseListSpec(w, r, listSpec{
 		Ints:   []string{"bank_account_id", "category_id", "statement_id"},
-		Texts:  []string{"q"},
+		Texts:  []string{"q", "exclude_category_ids"},
 		Dates:  []string{"date_from", "date_to"},
 		Floats: []string{"amount_from", "amount_to"},
 		Bools:  []string{"unlinked"},
@@ -231,9 +232,20 @@ func outgoingPaymentFilter(w http.ResponseWriter, r *http.Request) (model.Outgoi
 	if !ok {
 		return model.OutgoingPaymentFilter{}, p, false
 	}
+	var excluded []int64
+	if value := p.Text("exclude_category_ids"); value != nil {
+		for _, part := range strings.Split(*value, ",") {
+			id, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64)
+			if err != nil || id < 1 {
+				writeError(w, http.StatusUnprocessableEntity, "exclude_category_ids: must be a comma-separated list of positive IDs")
+				return model.OutgoingPaymentFilter{}, p, false
+			}
+			excluded = append(excluded, id)
+		}
+	}
 	unlinked := p.Bool("unlinked")
 	return model.OutgoingPaymentFilter{Unlinked: unlinked != nil && *unlinked,
-		Deleted: p.Deleted, BankAccountID: p.Int("bank_account_id"), CategoryID: p.Int("category_id"), StatementID: p.Int("statement_id"),
+		Deleted: p.Deleted, BankAccountID: p.Int("bank_account_id"), CategoryID: p.Int("category_id"), ExcludedCategoryIDs: excluded, StatementID: p.Int("statement_id"),
 		DateFrom: p.Date("date_from"), DateTo: p.Date("date_to"),
 		AmountFrom: p.Float("amount_from"), AmountTo: p.Float("amount_to"), Q: p.Text("q"),
 	}, p, true

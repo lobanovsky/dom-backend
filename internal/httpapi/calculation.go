@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +20,9 @@ type calculationHandlers struct{ s CalculationStore }
 
 func (h calculationHandlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/accounts/{id}/calculation", h.account)
+	if store, ok := h.s.(accrualReportStore); ok {
+		mux.HandleFunc("GET /api/v1/buildings/{id}/accrual-report", accrualReport(store))
+	}
 }
 
 // account: GET /api/v1/accounts/{id}/calculation?period=YYYY-MM — расчёт за месяц; период обязателен.
@@ -46,4 +50,43 @@ func (h calculationHandlers) account(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+type accrualReportStore interface {
+	AccrualReport(context.Context, int64, model.Date, model.Date, []int64) (model.AccrualReport, error)
+}
+
+func accrualReport(store accrualReportStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		q := r.URL.Query()
+		from, fromErr := time.Parse(time.DateOnly, q.Get("date_from"))
+		to, toErr := time.Parse(time.DateOnly, q.Get("date_to"))
+		if fromErr != nil || toErr != nil || to.Before(from) || (to.Year()-from.Year())*12+int(to.Month()-from.Month()) >= 120 {
+			writeError(w, 422, "Укажите корректный период до 120 месяцев")
+			return
+		}
+		var ids []int64
+		seen := map[int64]bool{}
+		for _, part := range strings.Split(q.Get("service_ids"), ",") {
+			serviceID, err := strconv.ParseInt(part, 10, 64)
+			if err != nil || serviceID <= 0 {
+				writeError(w, 422, "Выберите услуги для расчёта")
+				return
+			}
+			if !seen[serviceID] {
+				ids = append(ids, serviceID)
+				seen[serviceID] = true
+			}
+		}
+		result, err := store.AccrualReport(r.Context(), id, model.Date{Time: from}, model.Date{Time: to}, ids)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, result)
+	}
 }

@@ -134,6 +134,11 @@ func TestAccountCalculation(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	report, err := calculator.AccrualReport(ctx, b.ID, date(2026, 10, 15), date(2026, 11, 2), []int64{upkeep.ID, odn.ID})
+	if err != nil || len(report.Lines) != 2 || report.Cents != 900000 || report.Incomplete != 1 {
+		t.Fatalf("building report: %+v, %v", report, err)
+	}
+
 	// Октябрь, квартира 1: содержание 50×30 = 1500; отопление 50×0,011×2000 = 1100; ХВС 20,5×40 = 820;
 	// ОДН: 1000 кВт·ч × 50/200 = 250 × 6 = 1500 (квартира 2 назначена на часть месяца — это тоже участие). Итого 4920.
 	res, err := calculator.AccountCalculation(ctx, a1.ID, date(2026, 10, 20))

@@ -323,6 +323,8 @@ docker compose up -d --build
 - Округление: количество — до 4 знаков, сумма строки — до копеек (half up), `total` — сумма округлённых строк. Статусы строки: `ok`, `no_price`, `no_area`, `no_norm`, `no_meters`, `no_reading`, `no_previous`, `negative`, `no_quantity`, `component_failed`.
 - Не входит: фиксация начислений, квитанция, пени, льготы, перерасчёты, расчёт без показаний по нормативу потребления.
 
+По дому `GET /api/v1/buildings/{id}/accrual-report?date_from=YYYY-MM-DD&date_to=YYYY-MM-DD&service_ids=1,2` суммирует расчёты выбранных услуг по лицевым счетам. Граничные месяцы включаются целиком. В ответе суммы в копейках и количество строк, которые не удалось посчитать.
+
 ### Услуги и тарифы
 Обычные CRUD-ресурсы, запись только у `admin`:
 - `/api/v1/services`: фильтры `organization_id`, `kind`, `calc_method`, `active`, `q` (подстрока названия). В теле `meter_ids` (общедомовые счётчики услуги `common_meter`, остальным способам очищается; ошибка `422 meter_ids: meters must be common meters of the service resource, with the service tariff, in a building of the service organization`), `component_ids` (состав суммы, только при `calc_method = sum_volumes|sum_prices`); поля счётчика обязательны для `individual_meter`/`common_meter` и сбрасываются у остальных способов. В ответе только для чтения: `organization_name`, `current_price` (цена на сегодня; у `sum_prices` — сумма цен слагаемых; `null` — тарифа на сегодня нет).

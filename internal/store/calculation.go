@@ -85,6 +85,10 @@ func (c *Calculator) meters(ctx context.Context, period time.Time, cond string, 
 
 // AccountCalculation считает стоимость услуг лицевого счёта за месяц period (любая дата месяца). Ничего не записывает.
 func (c *Calculator) AccountCalculation(ctx context.Context, accountID int64, period model.Date) (calc.Result, error) {
+	return c.accountCalculation(ctx, accountID, period, nil)
+}
+
+func (c *Calculator) accountCalculation(ctx context.Context, accountID int64, period model.Date, serviceIDs []int64) (calc.Result, error) {
 	first := period.FirstOfMonth().Time
 	last := first.AddDate(0, 1, -1)
 
@@ -107,7 +111,8 @@ func (c *Calculator) AccountCalculation(ctx context.Context, accountID int64, pe
 		`SELECT x.service_id, x.quantity::text FROM account_services x JOIN services s ON s.id = x.service_id
 		 WHERE x.account_id = $1 AND x.deleted_at IS NULL AND s.deleted_at IS NULL AND s.active
 		   AND x.valid_from <= $3 AND (x.valid_to IS NULL OR x.valid_to >= $2)
-		 ORDER BY x.valid_from, x.id`, accountID, first, last)
+		   AND ($4::bigint[] IS NULL OR x.service_id = ANY($4))
+		 ORDER BY x.valid_from, x.id`, accountID, first, last, serviceIDs)
 	if err != nil {
 		return calc.Result{}, mapErr(err)
 	}

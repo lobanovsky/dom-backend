@@ -96,8 +96,10 @@ func loadOutgoingCandidates(ctx context.Context, q queryer, mode string, sc mode
 		   AND ($8::text IS NULL OR concat_ws(' ', p.recipient_name, p.purpose, p.comment, p.doc_number) ILIKE $8)
 		 AND (p.category_id IS NULL OR NOT COALESCE(p.category_id = ANY($9::bigint[]), false))
 		   AND (NOT $10 OR p.category_id IS NOT NULL)
+		   AND ($11::bigint IS NULL OR p.category_id = $11)
+		   AND (NOT $12 OR p.category_id IS NULL)
 		 ORDER BY p.payment_date, p.id`,
-		mode, sc.BankAccountID, sc.StatementID, sc.DateFrom, sc.DateTo, sc.AmountFrom, sc.AmountTo, likePattern(sc.Q), sc.ExcludedCategoryIDs, sc.ExcludeUncategorized)
+		mode, sc.BankAccountID, sc.StatementID, sc.DateFrom, sc.DateTo, sc.AmountFrom, sc.AmountTo, likePattern(sc.Q), sc.ExcludedCategoryIDs, sc.ExcludeUncategorized, sc.CategoryID, sc.Unlinked)
 	if err != nil {
 		return nil, mapErr(err)
 	}

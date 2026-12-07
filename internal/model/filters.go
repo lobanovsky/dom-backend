@@ -133,6 +133,7 @@ type AssignmentScope struct {
 	StatementID          *int64   `json:"statement_id,omitempty"`
 	CategoryID           *int64   `json:"category_id,omitempty"`
 	ExcludedCategoryIDs  []int64  `json:"exclude_category_ids,omitempty"`
+	Unlinked             bool     `json:"unlinked,omitempty"`
 	ExcludeUncategorized bool     `json:"exclude_uncategorized,omitempty"`
 	DateFrom             *Date    `json:"date_from,omitempty"`
 	DateTo               *Date    `json:"date_to,omitempty"`

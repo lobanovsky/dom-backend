@@ -113,6 +113,7 @@ jobs:
           RESIDENT_SMTP_ADDR: ${{ vars.RESIDENT_SMTP_ADDR }}
           RESIDENT_SMTP_TLS: ${{ vars.RESIDENT_SMTP_TLS }}
           RESIDENT_MAIL_FROM: ${{ vars.RESIDENT_MAIL_FROM }}
+          BOT_NOTIFICATION_TOKEN: ${{ secrets.BOT_NOTIFICATION_TOKEN }}
         run: |
           umask 077
           # ADMIN_PASSWORD_HASH — bcrypt-хеш, всегда содержит "$" (например $2a$10$...).
@@ -175,6 +176,14 @@ jobs:
               echo "RESIDENT_SMTP_ADDR=$RESIDENT_SMTP_ADDR"
               echo "RESIDENT_SMTP_TLS=${RESIDENT_SMTP_TLS:-starttls}"
               echo "RESIDENT_MAIL_FROM=$RESIDENT_MAIL_FROM"
+            } >> .env.deploy
+          fi
+
+          # MAX-бот подключается отдельно; пока общий секрет не задан, очередь уведомлений не отправляется.
+          if [ -n "$BOT_NOTIFICATION_TOKEN" ]; then
+            {
+              echo "BOT_NOTIFICATION_URL=http://dom-max-bot:8080/internal/notifications"
+              echo "BOT_NOTIFICATION_TOKEN=$BOT_NOTIFICATION_TOKEN"
             } >> .env.deploy
           fi
 

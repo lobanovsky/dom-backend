@@ -66,6 +66,11 @@ func run(log *slog.Logger) error {
 	}
 	a := auth.New(users, cfg.AdminSessionSecret, cfg.SessionTTL)
 	gate := store.NewGate(pool, store.NewHTTPGateAccessSyncer(os.Getenv("ELDES_API_URL"), os.Getenv("GATE_ACCESS_INTEGRATION_TOKEN")))
+	if dispatcher := store.NewBotNotificationDispatcher(pool, os.Getenv("BOT_NOTIFICATION_URL"), os.Getenv("BOT_NOTIFICATION_TOKEN"), log); dispatcher != nil {
+		go dispatcher.Run(ctx)
+	} else {
+		log.Info("MAX notifications are disabled (BOT_NOTIFICATION_URL or BOT_NOTIFICATION_TOKEN is empty)")
+	}
 	go func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()

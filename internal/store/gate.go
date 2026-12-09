@@ -495,6 +495,9 @@ func (s *Gate) Create(ctx context.Context, person int64, in model.GateInput) (mo
 	if _, err = s.createRow(ctx, tx, person, in, id, id); err != nil {
 		return zero, err
 	}
+	if err = queueGateNotification(ctx, tx, id); err != nil {
+		return zero, err
+	}
 	if err = tx.Commit(ctx); err != nil {
 		return zero, mapErr(err)
 	}
@@ -605,6 +608,11 @@ func (s *Gate) CreateBatch(ctx context.Context, person int64, in model.GateBatch
 	groupIDs := make([]int64, 0, len(groupIDsByZone))
 	for _, groupID := range groupIDsByZone {
 		groupIDs = append(groupIDs, groupID)
+	}
+	for _, groupID := range groupIDs {
+		if err = queueGateNotification(ctx, tx, groupID); err != nil {
+			return nil, err
+		}
 	}
 	slices.Sort(groupIDs)
 	if err = tx.Commit(ctx); err != nil {

@@ -24,6 +24,22 @@ func (s *Residents) CreateRequest(ctx context.Context, person int64, in model.Re
 	), additional AS (
 		INSERT INTO resident_request_additional_premises(request_id,premises_id)
 		SELECT created.id,owned.id FROM created CROSS JOIN owned WHERE owned.id<>($2::bigint[])[1]
+	), notification AS (
+		INSERT INTO max_notification_outbox(event_type,entity_id,payload)
+		SELECT 'resident_request',created.id,jsonb_build_object(
+			'request_id',created.id,
+			'resident_name',concat_ws(' ',person.last_name,person.first_name,person.middle_name),
+			'premises',(
+				SELECT jsonb_agg(concat_ws(' ',COALESCE(kind.name,room.kind),'№',room.number,'·',building.address) ORDER BY room.id)
+				FROM premises room JOIN buildings building ON building.id=room.building_id
+				LEFT JOIN premises_kinds kind ON kind.code=room.kind
+				WHERE room.id=ANY($2::bigint[])
+			),
+			'description',$3,
+			'urgent',$9
+		)
+		FROM created JOIN persons person ON person.id=$1
+		ON CONFLICT(event_type,entity_id) DO NOTHING
 	)
 	SELECT id FROM created`,
 		person, ids, in.Description, in.Phone, in.Channel, in.Handle, in.AvailableFrom, in.AvailableTo, in.Urgent).Scan(&id)

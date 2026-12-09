@@ -39,6 +39,7 @@ type gatePassageLogResult struct {
 }
 
 var passageDeviceIDs = regexp.MustCompile(`^[0-9]{1,20}(,[0-9]{1,20}){0,19}$`)
+var passagePhoneDigits = regexp.MustCompile(`^[0-9]{1,15}$`)
 
 func gatePassageLog(baseURL, token string, contacts gatePassageContacts) http.HandlerFunc {
 	fetch := eldesHistory(baseURL, token, http.MethodGet, 5*time.Second)
@@ -50,7 +51,7 @@ func gatePassageLog(baseURL, token string, contacts gatePassageContacts) http.Ha
 			return
 		}
 		input := r.URL.Query()
-		date, device := input.Get("date"), input.Get("device")
+		date, device, phone := input.Get("date"), input.Get("device"), input.Get("phone")
 		day, err := time.Parse("2006-01-02", date)
 		if err != nil {
 			writeError(w, 400, "Укажите дату в формате ГГГГ-ММ-ДД")
@@ -69,6 +70,13 @@ func gatePassageLog(baseURL, token string, contacts gatePassageContacts) http.Ha
 				return
 			}
 			query.Set("device", device)
+		}
+		if phone != "" {
+			if !passagePhoneDigits.MatchString(phone) {
+				writeError(w, 400, "Некорректный номер телефона для поиска")
+				return
+			}
+			query.Set("phone", phone)
 		}
 		var result gatePassageLogResult
 		if !fetch(w, r, "passages", query, &result) {

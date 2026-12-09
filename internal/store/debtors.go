@@ -81,6 +81,17 @@ func (s *Debtors) List(ctx context.Context, period model.Date) ([]model.DebtorRe
 	return collect[model.DebtorReportRow](s.pool.Query(ctx, `SELECT x.account_number,x.debt::float8 AS debt,
 		a.id AS account_id,a.purpose,p.id AS premises_id,p.kind AS premises_kind,p.number AS premises_number,
 		COALESCE(h.names,ARRAY[]::text[]) AS holder_names,
+		COALESCE((SELECT jsonb_agg(jsonb_build_object(
+			'name',COALESCE(NULLIF(concat_ws(' ',person.last_name,person.first_name,person.middle_name),''),entity.name),
+			'person_id',person.id,'phones',COALESCE(to_jsonb(person.phones),'[]'::jsonb),'emails',COALESCE(to_jsonb(person.emails),'[]'::jsonb)
+		) ORDER BY owner.id)
+		FROM ownerships owner
+		LEFT JOIN persons person ON person.id=owner.person_id AND person.deleted_at IS NULL
+		LEFT JOIN legal_entities entity ON entity.id=owner.legal_entity_id AND entity.deleted_at IS NULL
+		WHERE owner.premises_id=p.id AND owner.deleted_at IS NULL
+		AND owner.valid_from <= (($1::date + interval '1 month - 1 day')::date)
+		AND (owner.valid_to IS NULL OR owner.valid_to >= (($1::date + interval '1 month - 1 day')::date))
+		AND (person.id IS NOT NULL OR entity.id IS NOT NULL)), '[]'::jsonb) AS holders,
 		COALESCE(h.phones,ARRAY[]::text[]) AS phones,COALESCE(h.emails,ARRAY[]::text[]) AS emails
 		FROM debtor_report_rows x
 		JOIN personal_accounts a ON a.number=x.account_number AND a.deleted_at IS NULL

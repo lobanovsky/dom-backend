@@ -17,6 +17,7 @@ type ResidentRequestStore interface {
 	CreateRequest(context.Context, int64, model.ResidentRequestInput) (int64, error)
 	RequestList(context.Context, model.ResidentRequestFilter) ([]json.RawMessage, error)
 	ChangeRequestStatus(context.Context, int64, int64, string, string, string) (bool, error)
+	DeleteRequest(context.Context, int64) error
 }
 
 var residentRequestPhone = regexp.MustCompile(`^[0-9]{7,15}$`)
@@ -120,6 +121,17 @@ func registerResidentRequests(private, admin *http.ServeMux, s ResidentRequestSt
 		})
 	}
 	admin.HandleFunc("GET "+adminPath+"/{id}", list(false, true))
+	admin.HandleFunc("DELETE "+adminPath+"/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		if err := s.DeleteRequest(r.Context(), id); err != nil {
+			writeErr(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	private.HandleFunc("POST "+residentPath, func(w http.ResponseWriter, r *http.Request) {
 		var in model.ResidentRequestInput
 		if !decodeJSON(w, r, &in) {

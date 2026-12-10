@@ -100,6 +100,26 @@ func (s *Residents) ChangeRequestStatus(ctx context.Context, id, user int64, pre
 	return tag.RowsAffected() != 0, mapErr(err)
 }
 
+func (s *Residents) DeleteRequest(ctx context.Context, id int64) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return mapErr(err)
+	}
+	defer rollback(ctx, tx)
+	tag, err := tx.Exec(ctx, `DELETE FROM resident_requests WHERE id=$1`, id)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return &Error{ErrNotFound, "not found"}
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM max_notification_outbox
+		WHERE event_type='resident_request' AND entity_id=$1 AND sent_at IS NULL`, id); err != nil {
+		return mapErr(err)
+	}
+	return mapErr(tx.Commit(ctx))
+}
+
 func (s *Residents) OpenRequestCount(ctx context.Context) (int, error) {
 	var count int
 	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM resident_requests WHERE status IN ('new','in_progress')`).Scan(&count)

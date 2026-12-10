@@ -106,12 +106,16 @@ func (s *Residents) DeleteRequest(ctx context.Context, id int64) error {
 		return mapErr(err)
 	}
 	defer rollback(ctx, tx)
-	tag, err := tx.Exec(ctx, `DELETE FROM resident_requests WHERE id=$1`, id)
+	tag, err := tx.Exec(ctx, `DELETE FROM resident_requests WHERE id=$1 AND status='rejected'`, id)
 	if err != nil {
 		return mapErr(err)
 	}
 	if tag.RowsAffected() == 0 {
-		return &Error{ErrNotFound, "not found"}
+		var status string
+		if err := tx.QueryRow(ctx, `SELECT status FROM resident_requests WHERE id=$1`, id).Scan(&status); err != nil {
+			return mapErr(err)
+		}
+		return &Error{ErrConflict, "resident request must be rejected before deletion"}
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM max_notification_outbox
 		WHERE event_type='resident_request' AND entity_id=$1 AND sent_at IS NULL`, id); err != nil {

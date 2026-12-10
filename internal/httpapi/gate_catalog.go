@@ -10,6 +10,7 @@ import (
 type gateCatalogStore interface {
 	CatalogVehicles(context.Context, string, bool, bool, int, int) ([]model.GateCatalogVehicle, error)
 	UpdateCatalogVehicle(context.Context, int64, model.GateVehicleRecordInput) (model.GateCatalogVehicle, error)
+	DeleteCatalogVehicle(context.Context, int64) error
 }
 
 func (h gateHandlers) registerCatalog(mux *http.ServeMux, read, adminOnly func(http.HandlerFunc) http.HandlerFunc) {
@@ -69,5 +70,16 @@ func (h gateHandlers) registerCatalog(mux *http.ServeMux, read, adminOnly func(h
 			return
 		}
 		writeJSON(w, 200, row)
+	}))
+	mux.HandleFunc("DELETE /api/v1/gate-vehicle-catalog/{id}", adminOnly(func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		if err := s.DeleteCatalogVehicle(r.Context(), id); err != nil {
+			writeErr(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}))
 }

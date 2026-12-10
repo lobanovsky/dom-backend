@@ -57,6 +57,28 @@ func (s *Gate) UpdateCatalogVehicle(ctx context.Context, id int64, in model.Gate
  WHERE id=$1 AND (NOT needs_review OR btrim($3)<>'') RETURNING id,plate_number,brand,brand_candidates,needs_review,kind`, id, in.PlateNumber, in.Brand, in.Kind))
 }
 
+func (s *Gate) DeleteCatalogVehicle(ctx context.Context, id int64) error {
+	var deleted int64
+	err := s.pool.QueryRow(ctx, `DELETE FROM gate_vehicle_catalog c WHERE c.id=$1
+	 AND NOT EXISTS (SELECT 1 FROM gate_vehicles v WHERE v.catalog_id=c.id)
+	 AND NOT EXISTS (SELECT 1 FROM gate_service_accesses a WHERE a.catalog_id=c.id)
+	 RETURNING c.id`, id).Scan(&deleted)
+	if err == nil {
+		return nil
+	}
+	if err != pgx.ErrNoRows {
+		return mapErr(err)
+	}
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM gate_vehicle_catalog WHERE id=$1)`, id).Scan(&exists); err != nil {
+		return mapErr(err)
+	}
+	if !exists {
+		return &Error{ErrNotFound, "not found"}
+	}
+	return &Error{ErrConflict, "gate: catalog vehicle is in use"}
+}
+
 func validateVehicleKind(kind string) error {
 	switch kind {
 	case "", "car", "motorcycle", "foreign_car":

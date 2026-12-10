@@ -136,7 +136,9 @@ func queueGateNotification(ctx context.Context, tx pgx.Tx, groupID int64) error 
 			'recipient_name',min(g.recipient_name),
 			'zone',min(g.zone),
 			'premises',jsonb_agg(DISTINCT concat_ws(' ',COALESCE(kind.name,p.kind),'№',p.number,'·',b.address) ORDER BY concat_ws(' ',COALESCE(kind.name,p.kind),'№',p.number,'·',b.address)),
-			'vehicles',(SELECT COALESCE(jsonb_agg(DISTINCT catalog.plate_number ORDER BY catalog.plate_number),'[]'::jsonb)
+			'vehicles',(SELECT COALESCE(jsonb_agg(DISTINCT concat(catalog.plate_number,
+				CASE WHEN btrim(catalog.brand)<>'' THEN ' ('||btrim(catalog.brand)||')' ELSE '' END)
+				ORDER BY concat(catalog.plate_number,CASE WHEN btrim(catalog.brand)<>'' THEN ' ('||btrim(catalog.brand)||')' ELSE '' END)),'[]'::jsonb)
 				FROM gate_requests request
 				JOIN gate_request_vehicles request_vehicle ON request_vehicle.request_id=request.id
 				JOIN gate_vehicles vehicle ON vehicle.id=request_vehicle.vehicle_id

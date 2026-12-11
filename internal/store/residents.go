@@ -363,6 +363,50 @@ func (s *Residents) Debts(ctx context.Context, person int64) (model.ResidentDebt
 	return summary, nil
 }
 
+func (s *Residents) Payments(ctx context.Context, person int64) ([]json.RawMessage, error) {
+	rows, err := s.pool.Query(ctx, `SELECT jsonb_build_object(
+		'premises_id',p.id,
+		'premises_kind',COALESCE(k.name,p.kind),
+		'premises_number',p.number,
+		'address',b.address,
+		'account_id',a.id,
+		'account_number',a.number,
+		'account_purpose',a.purpose,
+		'account_status',a.status,
+		'payments_total',(SELECT count(*) FROM incoming_payments ip WHERE ip.personal_account_id=a.id AND ip.deleted_at IS NULL),
+		'payments',COALESCE((
+			SELECT jsonb_agg(recent.payment ORDER BY recent.payment_date DESC,recent.payment_time DESC NULLS LAST,recent.id DESC)
+			FROM (
+				SELECT ip.id,ip.payment_date,ip.payment_time,
+					jsonb_build_object('payment_date',ip.payment_date,'payment_time',ip.payment_time,
+						'amount',ip.amount::float8,'payer_name',ip.payer_name,'purpose',ip.purpose) AS payment
+				FROM incoming_payments ip
+				WHERE ip.personal_account_id=a.id AND ip.deleted_at IS NULL
+				ORDER BY ip.payment_date DESC,ip.payment_time DESC NULLS LAST,ip.id DESC
+				LIMIT 200
+			) recent
+		),'[]'::jsonb)
+	) FROM personal_accounts a
+	JOIN premises p ON p.id=a.premises_id
+	JOIN buildings b ON b.id=p.building_id
+	LEFT JOIN premises_kinds k ON k.code=p.kind
+	WHERE a.deleted_at IS NULL AND p.deleted_at IS NULL AND b.deleted_at IS NULL AND `+residentOwns+`
+	ORDER BY b.address,p.kind,substring(p.number from '\d+')::numeric NULLS LAST,p.number,a.purpose`, person)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	defer rows.Close()
+	items := make([]json.RawMessage, 0)
+	for rows.Next() {
+		var item json.RawMessage
+		if err := rows.Scan(&item); err != nil {
+			return nil, mapErr(err)
+		}
+		items = append(items, item)
+	}
+	return items, mapErr(rows.Err())
+}
+
 func (s *Residents) Meters(ctx context.Context, person int64) ([]model.Meter, error) {
 	// Служебные комментарии счётчика не входят в ответ кабинета.
 	meters, err := collect[model.Meter](s.pool.Query(ctx, strings.ReplaceAll(meterSelect, "CURRENT_DATE", "(now() AT TIME ZONE 'Europe/Moscow')::date")+` WHERE m.deleted_at IS NULL AND `+residentOwns+` ORDER BY p.id,array_position(ARRAY['cold_water','hot_water','electricity'],m.resource),m.id`, person))

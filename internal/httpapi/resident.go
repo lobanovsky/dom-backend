@@ -114,6 +114,7 @@ func (h *residentHandlers) register(mux, admin *http.ServeMux) {
 		private.HandleFunc("GET /api/v1/resident/properties/{id}/receipt", h.receipts.latest)
 	}
 	private.HandleFunc("GET /api/v1/resident/debts", h.debts)
+	private.HandleFunc("GET /api/v1/resident/payments", h.payments)
 	private.HandleFunc("GET /api/v1/resident/meters", h.meters)
 	private.HandleFunc("GET /api/v1/resident/windows", h.windows)
 	private.HandleFunc("GET /api/v1/resident/meters/{id}/readings", h.readings)
@@ -372,6 +373,22 @@ func (h *residentHandlers) debts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, v)
+}
+
+func (h *residentHandlers) payments(w http.ResponseWriter, r *http.Request) {
+	s, ok := h.store.(interface {
+		Payments(context.Context, int64) ([]json.RawMessage, error)
+	})
+	if !ok {
+		writeError(w, 503, "payments unavailable")
+		return
+	}
+	items, err := s.Payments(r.Context(), residentAccount(r).PersonID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 func (h *residentHandlers) meters(w http.ResponseWriter, r *http.Request) {
 	v, e := h.store.Meters(r.Context(), residentAccount(r).PersonID)

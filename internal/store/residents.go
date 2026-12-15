@@ -742,15 +742,29 @@ func (s *Residents) FlushMail(ctx context.Context, send func(context.Context, st
 	return tx.Commit(ctx)
 }
 
-const residentAccessSelect = `SELECT p.id AS person_id,ra.email,ra.person_id IS NOT NULL AS configured,
- COALESCE(ra.enabled,false) AS enabled,a.id IS NOT NULL AS registered,a.created_at AS registered_at,a.last_login_at,
- COALESCE(a.active,false) AS account_active,(p.deleted_at IS NULL AND EXISTS(
+const residentEligible = `(p.deleted_at IS NULL AND EXISTS(
  SELECT 1 FROM ownerships o JOIN premises rp ON rp.id=o.premises_id
  JOIN buildings rb ON rb.id=rp.building_id JOIN organizations ro ON ro.id=rb.organization_id
  WHERE o.person_id=p.id AND o.deleted_at IS NULL AND rp.deleted_at IS NULL
  AND rb.deleted_at IS NULL AND ro.deleted_at IS NULL
  AND o.valid_from<=(now() AT TIME ZONE 'Europe/Moscow')::date
- AND (o.valid_to IS NULL OR o.valid_to>=(now() AT TIME ZONE 'Europe/Moscow')::date))) AS eligible
+ AND (o.valid_to IS NULL OR o.valid_to>=(now() AT TIME ZONE 'Europe/Moscow')::date)))`
+const missingResidentEmail = `ra.person_id IS NULL AND a.id IS NULL AND COALESCE(btrim(p.emails[1]), '') = ''`
+
+func (s *Residents) Usage(ctx context.Context) (model.ResidentUsage, error) {
+	var v model.ResidentUsage
+	err := s.pool.QueryRow(ctx, `SELECT count(*), count(a.last_login_at),
+ count(*) FILTER (WHERE a.last_login_at IS NULL),
+ count(*) FILTER (WHERE `+missingResidentEmail+`)
+ FROM persons p LEFT JOIN resident_access ra ON ra.person_id=p.id
+ LEFT JOIN resident_accounts a ON a.person_id=p.id
+ WHERE `+residentEligible).Scan(&v.Owners, &v.Entered, &v.Never, &v.MissingEmail)
+	return v, err
+}
+
+const residentAccessSelect = `SELECT p.id AS person_id,ra.email,ra.person_id IS NOT NULL AS configured,
+ COALESCE(ra.enabled,false) AS enabled,a.id IS NOT NULL AS registered,a.created_at AS registered_at,a.last_login_at,
+ COALESCE(a.active,false) AS account_active,` + residentEligible + ` AS eligible
  FROM persons p LEFT JOIN resident_access ra ON ra.person_id=p.id LEFT JOIN resident_accounts a ON a.person_id=p.id`
 
 func (s *Residents) ListAccess(ctx context.Context, ids []int64) ([]model.ResidentAccess, error) {

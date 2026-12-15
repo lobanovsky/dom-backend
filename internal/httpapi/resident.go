@@ -22,6 +22,7 @@ type ResidentStore interface {
 	SetSchedule(context.Context, model.ResidentSchedule) (model.ResidentScheduleSettings, error)
 	DeleteWindow(context.Context, int64, model.Date) error
 	SubmitReadings(context.Context, model.ResidentAccount, int64, []model.ResidentReadingInput) ([]model.MeterReading, error)
+	Usage(context.Context) (model.ResidentUsage, error)
 	ListAccess(context.Context, []int64) ([]model.ResidentAccess, error)
 	ByEmail(context.Context, string) (model.ResidentAccount, error)
 	Session(context.Context, string) (model.ResidentAccount, error)
@@ -150,6 +151,7 @@ func (h *residentHandlers) register(mux, admin *http.ServeMux) {
 		}
 		public.ServeHTTP(w, r)
 	}))
+	admin.HandleFunc("GET /api/v1/resident-access/usage", h.usage)
 	admin.HandleFunc("GET /api/v1/resident-access", h.listAccess)
 	admin.HandleFunc("GET /api/v1/resident-access/{id}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -766,4 +768,17 @@ func (h *residentHandlers) submitBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"readings": result, "accepted_count": len(result)})
+}
+
+func (h *residentHandlers) usage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !residentAdmin(w, r) {
+		return
+	}
+	v, err := h.store.Usage(r.Context())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, 200, v)
 }

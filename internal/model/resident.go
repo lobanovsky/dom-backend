@@ -101,3 +101,10 @@ type ResidentReadingInput struct {
 	Comment  *string  `json:"comment"`
 	Revision *int64   `json:"revision"`
 }
+
+type ResidentUsage struct {
+	Owners       int64 `json:"owners"`
+	Entered      int64 `json:"entered"`
+	Never        int64 `json:"never"`
+	MissingEmail int64 `json:"missing_email"`
+}

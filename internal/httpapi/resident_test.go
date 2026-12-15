@@ -230,3 +230,20 @@ func TestResidentBatchRejectsEmptyAndIncompleteInput(t *testing.T) {
 		}
 	}
 }
+
+func (f *residentFake) Usage(context.Context) (model.ResidentUsage, error) {
+	return model.ResidentUsage{Owners: 3, Entered: 1, Never: 2, MissingEmail: 1}, nil
+}
+
+func TestResidentUsage(t *testing.T) {
+	h := &residentHandlers{store: &residentFake{}}
+	for role, code := range map[string]int{"admin": 200, "viewer": 403, "guard": 403} {
+		r := httptest.NewRequest("GET", "/api/v1/resident-access/usage", nil)
+		r = r.WithContext(context.WithValue(r.Context(), userCtxKey{}, model.User{ID: 1, Role: role}))
+		w := httptest.NewRecorder()
+		h.usage(w, r)
+		if w.Code != code || (code == 200 && !strings.Contains(w.Body.String(), `"missing_email":1`)) {
+			t.Fatalf("%s: %d %s", role, w.Code, w.Body.String())
+		}
+	}
+}

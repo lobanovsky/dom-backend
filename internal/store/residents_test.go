@@ -78,6 +78,17 @@ func TestResidentLifecycleAndIsolation(t *testing.T) {
 		pool.Exec(ctx, `DELETE FROM resident_reading_schedules WHERE building_id=$1`, b.ID)
 		pool.Exec(ctx, `DELETE FROM resident_mail_outbox WHERE email='resident@example.test'`)
 	})
+	assertUsage := func(status string, want bool) {
+		t.Helper()
+		stats, err := s.Usage(ctx)
+		if err != nil || stats.Owners != stats.Entered+stats.Never || stats.MissingEmail > stats.Never {
+			t.Fatalf("usage: %+v %v", stats, err)
+		}
+		rows, err := NewPersons(pool).List(ctx, model.PersonFilter{ResidentStatus: &status, Q: &person.Emails[0]}, 10, 0)
+		if err != nil || (len(rows) > 0) != want {
+			t.Fatalf("filter %s: %d %v", status, len(rows), err)
+		}
+	}
 	assertStatus := func(configured, enabled, registered, entered, eligible bool) {
 		t.Helper()
 		states, err := s.ListAccess(ctx, []int64{person.ID, -999})
@@ -98,6 +109,8 @@ func TestResidentLifecycleAndIsolation(t *testing.T) {
 		t.Fatalf("person without ownership: %+v %v", foreign, e)
 	}
 	assertStatus(false, false, false, false, true)
+	assertUsage("never", true)
+	assertUsage("missing_email", false)
 	access, e := s.Access(ctx, person.ID)
 	if e != nil || access["enabled"] != false {
 		t.Fatalf("initial access: %v %v", access, e)
@@ -161,6 +174,8 @@ func TestResidentLifecycleAndIsolation(t *testing.T) {
 		t.Fatal(e)
 	}
 	assertStatus(true, true, true, true, true)
+	assertUsage("entered", true)
+	assertUsage("never", false)
 	if _, e = s.Session(ctx, session); e != nil {
 		t.Fatal(e)
 	}
@@ -346,6 +361,7 @@ func TestResidentLifecycleAndIsolation(t *testing.T) {
 		t.Fatalf("former owner retains access: %v", e)
 	}
 	assertStatus(true, true, true, true, false)
+	assertUsage("owners", false)
 	if e = s.Approve(ctx, person.ID, admin, "resident@example.test", false); e != nil {
 		t.Fatal(e)
 	}

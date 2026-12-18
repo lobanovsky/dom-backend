@@ -27,6 +27,9 @@ func (s *IncomingPayments) Transfer(ctx context.Context, in model.TransferInput,
 		return err
 	}
 	defer rollback(ctx, tx)
+	if err := checkPaymentPurpose(ctx, tx, in.PaymentID, in.TargetID); err != nil {
+		return err
+	}
 	var id int64
 	err = tx.QueryRow(ctx, `WITH locked AS (
  SELECT p.* FROM incoming_payments p WHERE p.id=$1 AND p.updated_at=$2 AND p.deleted_at IS NULL
@@ -41,7 +44,7 @@ func (s *IncomingPayments) Transfer(ctx context.Context, in model.TransferInput,
  JOIN buildings sb ON sb.id=src.building_id
  JOIN premises dst ON dst.id=b.premises_id AND dst.deleted_at IS NULL
  JOIN buildings db ON db.id=dst.building_id AND db.deleted_at IS NULL AND db.organization_id=sb.organization_id
- WHERE (a.purpose='capital_repair')=(b.purpose='capital_repair')
+ WHERE a.purpose=b.purpose
  RETURNING id`, in.PaymentID, in.UpdatedAt, in.SourceID, in.TargetID, in.Amount, in.Reason, in.Comment, user).Scan(&id)
 	if err == pgx.ErrNoRows {
 		return invalid("transfer unavailable")

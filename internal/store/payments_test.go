@@ -276,6 +276,56 @@ func TestRegistryImport(t *testing.T) {
 			pool.Exec(ctx, `DELETE FROM payment_transfers WHERE payment_id=$1`, p.ID)
 		})
 		st := NewIncomingPayments(pool)
+		otherKR, err := NewAccounts(pool).Create(ctx, model.Account{Number: "reg-test-kr2", PremisesID: pr.ID, Purpose: "capital_repair", Status: "active", OpenedAt: date(2026, 1, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanup(t, pool, "personal_accounts", otherKR.ID)
+		kr, err := st.Create(ctx, model.IncomingPayment{BankAccountID: bank.ID, PaymentDate: p.PaymentDate, Amount: 100, PersonalAccountID: &accKR.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			pool.Exec(ctx, `UPDATE incoming_payments SET transfer_id=NULL,personal_account_id=$2 WHERE id=$1`, kr.ID, accKR.ID)
+			pool.Exec(ctx, `DELETE FROM payment_transfers WHERE payment_id=$1`, kr.ID)
+			pool.Exec(ctx, `DELETE FROM incoming_payments WHERE id=$1`, kr.ID)
+		})
+		for _, tc := range []struct {
+			payment model.IncomingPayment
+			target  int64
+		}{{p, accKR.ID}, {kr, acc.ID}} {
+			bad := tc.payment
+			for _, amount := range []float64{1.01, bad.Amount} {
+				err := st.Transfer(ctx, model.TransferInput{PaymentID: bad.ID, SourceID: *bad.PersonalAccountID, TargetID: tc.target, UpdatedAt: bad.UpdatedAt, Amount: amount, Reason: "Тест"}, user)
+				if !errors.Is(err, ErrInvalid) || err.Error() != "payment account purpose mismatch" {
+					t.Fatalf("перенос между назначениями: %v", err)
+				}
+			}
+			bad.PersonalAccountID = &tc.target
+			if _, err := st.Update(ctx, bad.ID, bad); !errors.Is(err, ErrInvalid) || err.Error() != "payment account purpose mismatch" {
+				t.Fatalf("смена назначения: %v", err)
+			}
+		}
+		options, err := NewAccounts(pool).List(ctx, model.AccountFilter{ExcludeID: &accKR.ID, Status: ptr("active"), Purpose: ptr("capital_repair"), Q: ptr("reg-test-kr")}, 10, 0)
+		if err != nil || len(options) != 1 || options[0].ID != otherKR.ID {
+			t.Fatalf("выбор ЛС: %v %v", options, err)
+		}
+		for _, amount := range []float64{1.01, kr.Amount} {
+			if err := st.Transfer(ctx, model.TransferInput{PaymentID: kr.ID, SourceID: accKR.ID, TargetID: otherKR.ID, UpdatedAt: kr.UpdatedAt, Amount: amount, Reason: "Тест"}, user); err != nil {
+				t.Fatal(err)
+			}
+			active, err := st.Get(ctx, kr.ID)
+			if err != nil || active.TransferID == nil {
+				t.Fatal(err)
+			}
+			if err := st.CancelTransfer(ctx, *active.TransferID, user); err != nil {
+				t.Fatal(err)
+			}
+			kr, err = st.Get(ctx, kr.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 		for _, amount := range []float64{100.01, p.Amount} {
 			v := model.TransferInput{PaymentID: p.ID, SourceID: acc.ID, TargetID: target.ID, UpdatedAt: p.UpdatedAt, Amount: amount, Reason: "Тест"}
 			if err := st.Transfer(ctx, v, user); err != nil {

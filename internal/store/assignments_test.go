@@ -217,11 +217,16 @@ func TestAssignmentsLifecycle(t *testing.T) {
 	// ручное изменение после запуска снимает связь с запуском
 	edit := pOwner
 	edit.PersonalAccountID = &accKR.ID
+	if _, err := pays.Update(ctx, pOwner.ID, edit); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("перепривязка ЖКУ на капремонт: %v", err)
+	}
+	check(pOwner.ID, &accFlat.ID, nil, "rule", run1)
+	edit.PersonalAccountID = &accParking.ID
 	edit.PaymentDate = date(2026, 1, 5)
 	if _, err := pays.Update(ctx, pOwner.ID, edit); err != nil {
 		t.Fatal(err)
 	}
-	check(pOwner.ID, &accKR.ID, nil, "manual", 0)
+	check(pOwner.ID, &accParking.ID, nil, "manual", 0)
 
 	// откат запуска 1: восстанавливается только то, что всё ещё от этого запуска (pText); pOwner изменён вручную, pCat — запуском 2
 	rb, err := asg.Rollback(ctx, run1)
@@ -229,7 +234,7 @@ func TestAssignmentsLifecycle(t *testing.T) {
 		t.Fatalf("rollback run 1: %+v, err = %v", rb, err)
 	}
 	check(pText.ID, nil, nil, "", 0)
-	check(pOwner.ID, &accKR.ID, nil, "manual", 0)
+	check(pOwner.ID, &accParking.ID, nil, "manual", 0)
 	var se *Error
 	if _, err := asg.Rollback(ctx, run1); !errors.As(err, &se) || !errors.Is(se.Kind, ErrConflict) {
 		t.Errorf("second rollback: err = %v, want conflict", err)

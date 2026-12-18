@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"dom-backend/internal/model"
@@ -88,9 +89,40 @@ func (s *IncomingPayments) Create(ctx context.Context, in model.IncomingPayment)
 		in.PersonalAccountID, in.CategoryID, in.RawLine, in.Attention))
 }
 
+// Сравниваем назначение ЛС по данным БД под блокировкой платежа и обоих счетов.
+func checkPaymentPurpose(ctx context.Context, tx pgx.Tx, paymentID, targetID int64) error {
+	var sourceID *int64
+	if err := tx.QueryRow(ctx, `SELECT personal_account_id FROM incoming_payments WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, paymentID).Scan(&sourceID); err != nil {
+		return mapErr(err)
+	}
+	if sourceID == nil || *sourceID == targetID {
+		return nil
+	}
+	var compatible bool
+	err := tx.QueryRow(ctx, `SELECT src.purpose=dst.purpose FROM personal_accounts src CROSS JOIN personal_accounts dst
+ WHERE src.id=$1 AND dst.id=$2 FOR SHARE OF src,dst`, *sourceID, targetID).Scan(&compatible)
+	if err != nil {
+		return invalidRef(err, "personal_account_id: not found")
+	}
+	if !compatible {
+		return invalid("payment account purpose mismatch")
+	}
+	return nil
+}
+
 // Update заменяет редактируемые поля. Происхождение платежа (registry_id, external_id, raw_line) не меняется.
 func (s *IncomingPayments) Update(ctx context.Context, id int64, in model.IncomingPayment) (model.IncomingPayment, error) {
-	return one[model.IncomingPayment](s.pool.Query(ctx,
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return model.IncomingPayment{}, mapErr(err)
+	}
+	defer rollback(ctx, tx)
+	if in.PersonalAccountID != nil {
+		if err := checkPaymentPurpose(ctx, tx, id, *in.PersonalAccountID); err != nil {
+			return model.IncomingPayment{}, err
+		}
+	}
+	saved, err := one[model.IncomingPayment](tx.Query(ctx,
 		`UPDATE incoming_payments SET bank_account_id = $2, payment_date = $3, payment_time = $4, amount = $5, commission = $6,
 		        payer_name = $7, payer_inn = $8, payer_account = $9, payer_bik = $10, payer_bank_name = $11, doc_number = $12,
 		        operation_type = $13, purpose = $14, comment = $15, personal_account_id = $16, category_id = $17, attention = $18,
@@ -104,6 +136,10 @@ func (s *IncomingPayments) Update(ctx context.Context, id int64, in model.Incomi
 		id, in.BankAccountID, in.PaymentDate, in.PaymentTime, in.Amount, in.Commission,
 		in.PayerName, in.PayerINN, in.PayerAccount, in.PayerBIK, in.PayerBankName, in.DocNumber,
 		in.OperationType, in.Purpose, in.Comment, in.PersonalAccountID, in.CategoryID, in.Attention))
+	if err != nil {
+		return model.IncomingPayment{}, err
+	}
+	return saved, mapErr(tx.Commit(ctx))
 }
 
 func (s *IncomingPayments) Restore(ctx context.Context, id int64) (model.IncomingPayment, error) {

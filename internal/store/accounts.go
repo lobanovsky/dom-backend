@@ -21,7 +21,8 @@ func (s *Accounts) List(ctx context.Context, f model.AccountFilter, limit, offse
 		   AND ($4::text IS NULL OR purpose = $4)
 		   AND ($5::text IS NULL OR number LIKE $5)
 		   AND (deleted_at IS NOT NULL) = $6
-		 ORDER BY id LIMIT $7 OFFSET $8`, f.PremisesID, f.Number, f.Status, f.Purpose, prefixPattern(f.Q), f.Deleted, limit, offset))
+		 AND ($9::bigint IS NULL OR id<>$9)
+ ORDER BY id LIMIT $7 OFFSET $8`, f.PremisesID, f.Number, f.Status, f.Purpose, prefixPattern(f.Q), f.Deleted, limit, offset, f.ExcludeID))
 }
 
 func (s *Accounts) Get(ctx context.Context, id int64) (model.Account, error) {

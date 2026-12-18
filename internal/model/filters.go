@@ -50,6 +50,7 @@ type ResidencyFilter struct {
 }
 
 type AccountFilter struct {
+	ExcludeID  *int64
 	Deleted    bool // true — только удалённые (корзина), false — только действующие
 	PremisesID *int64
 	Number     *string

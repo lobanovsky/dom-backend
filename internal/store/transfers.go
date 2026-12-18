@@ -10,9 +10,9 @@ import (
 )
 
 func (s *IncomingPayments) Transfers(ctx context.Context, id *int64, limit, offset int) ([]json.RawMessage, error) {
-	rows, err := s.pool.Query(ctx, `SELECT to_jsonb(t)||jsonb_build_object('author',u.username,'cancelled_user',c.username,'payment_date',p.payment_date,'external_id',p.external_id)
+	rows, err := s.pool.Query(ctx, `SELECT to_jsonb(t)||jsonb_build_object('author',u.username,'cancelled_user',c.username,'payment_date',p.payment_date,'external_id',p.external_id,'export_file_name',e.file_name)
  FROM payment_transfers t JOIN users u ON u.id=t.author_id LEFT JOIN users c ON c.id=t.cancelled_by
- JOIN incoming_payments p ON p.id=t.payment_id WHERE ($1::bigint IS NULL OR t.payment_id=$1)
+ JOIN incoming_payments p ON p.id=t.payment_id LEFT JOIN payment_exports e ON e.id=p.export_id WHERE ($1::bigint IS NULL OR t.payment_id=$1)
  ORDER BY t.id DESC LIMIT $2 OFFSET $3`, id, limit, offset)
 	if err != nil {
 		return nil, err
@@ -30,8 +30,8 @@ func (s *IncomingPayments) Transfer(ctx context.Context, in model.TransferInput,
 	var id int64
 	err = tx.QueryRow(ctx, `WITH locked AS (
  SELECT p.* FROM incoming_payments p WHERE p.id=$1 AND p.updated_at=$2 AND p.deleted_at IS NULL
- AND p.registry_id IS NOT NULL AND p.personal_account_id=$3 AND p.transfer_id IS NULL
- AND p.amount >= $5::numeric AND p.assigned_by IS DISTINCT FROM 'rule' FOR UPDATE
+ AND p.personal_account_id=$3 AND p.transfer_id IS NULL
+ AND p.amount >= $5::numeric FOR UPDATE
  )
  INSERT INTO payment_transfers(payment_id,source_id,target_id,source_number,target_number,original_amount,amount,original_assignment,reason,comment,author_id)
  SELECT p.id,a.id,b.id,a.number,b.number,p.amount,$5,p.assigned_by,$6,$7,$8

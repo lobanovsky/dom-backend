@@ -537,9 +537,13 @@ func (s *Assignments) apply(ctx context.Context, req model.AssignRequest, trigge
 			by := "rule"
 			assignedBy, ruleID = &by, &out.RuleID
 		}
-		if _, err := tx.Exec(ctx, updateAssignmentSQL(req.Direction),
-			cand.ID, out.AccountID, out.CategoryID, assignedBy, ruleID, res.RunID); err != nil {
+		tag, err := tx.Exec(ctx, updateAssignmentSQL(req.Direction),
+			cand.ID, out.AccountID, out.CategoryID, assignedBy, ruleID, res.RunID)
+		if err != nil {
 			return model.AssignResult{}, mapErr(err)
+		}
+		if tag.RowsAffected() != 1 {
+			return model.AssignResult{}, &Error{ErrConflict, "payment changed during assignment"}
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -570,7 +574,7 @@ func updateAssignmentSQL(direction string) string {
 		        WHERE id = $1 AND deleted_at IS NULL AND $2::bigint IS NULL`
 	}
 	return `UPDATE incoming_payments SET personal_account_id = $2, category_id = $3, assigned_by = $4, rule_id = $5, run_id = $6, updated_at = now()
-	        WHERE id = $1 AND deleted_at IS NULL`
+	        WHERE id = $1 AND deleted_at IS NULL AND transfer_id IS NULL`
 }
 
 // Rollback возвращает прежнее состояние платежей запуска. Платежи, привязку которых после запуска изменили вручную
@@ -599,7 +603,7 @@ func (s *Assignments) Rollback(ctx context.Context, runID int64) (model.Rollback
 		 SET personal_account_id = i.prev_personal_account, category_id = i.prev_category, assigned_by = i.prev_assigned_by,
 		     rule_id = i.prev_rule_id, run_id = i.prev_run_id, updated_at = now()
 		 FROM assignment_run_items i
-		 WHERE i.run_id = $1 AND p.id = i.payment_id AND p.run_id = $1`
+		 WHERE i.run_id = $1 AND p.id = i.payment_id AND p.run_id = $1 AND p.transfer_id IS NULL`
 	if direction == model.DirectionOutgoing {
 		restore = `UPDATE outgoing_payments p
 		 SET category_id = i.prev_category, assigned_by = i.prev_assigned_by,

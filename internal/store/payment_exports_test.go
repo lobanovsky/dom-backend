@@ -128,4 +128,90 @@ func TestPaymentExports(t *testing.T) {
 	if list, err := exports.List(ctx, model.PaymentExportFilter{BankAccountID: &bank.ID}, 50, 0); err != nil || len(list) != 2 {
 		t.Errorf("active exports = %d, err = %v", len(list), err)
 	}
+
+	t.Run("Перенос вне реестра", func(t *testing.T) {
+		target, err := NewAccounts(pool).Create(ctx, model.Account{Number: "0009991002", PremisesID: pr.ID, Purpose: "utilities", Status: "active", OpenedAt: date(2020, 1, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanup(t, pool, "personal_accounts", target.ID)
+		var admin int64
+		if err := pool.QueryRow(ctx, `INSERT INTO users(username,password_hash,role) VALUES('export-transfer-test','unused','admin') RETURNING id`).Scan(&admin); err != nil {
+			t.Fatal(err)
+		}
+		cleanup(t, pool, "users", admin)
+		p := mk(bank.ID, 100.51, "ТЕСТ", &acc.ID)
+		t.Cleanup(func() {
+			pool.Exec(ctx, `UPDATE incoming_payments SET transfer_id=NULL,personal_account_id=$2 WHERE id=$1`, p.ID, acc.ID)
+			pool.Exec(ctx, `DELETE FROM payment_transfers WHERE payment_id=$1`, p.ID)
+		})
+		sel := ExportSelection{Mode: "ids", IDs: []int64{p.ID}}
+		for _, amount := range []float64{25.25, p.Amount} {
+			if amount == p.Amount {
+				if _, err := pool.Exec(ctx, `UPDATE incoming_payments SET assigned_by='rule' WHERE id=$1`, p.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p, err = in.Get(ctx, p.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := model.TransferInput{PaymentID: p.ID, SourceID: acc.ID, TargetID: target.ID, UpdatedAt: p.UpdatedAt, Amount: amount, Reason: "Тест"}
+			if err = in.Transfer(ctx, v, admin); err != nil {
+				t.Fatal(err)
+			}
+			n := 1
+			if amount < p.Amount {
+				n = 2
+			}
+			preview, err := exports.Preview(ctx, onBank, sel)
+			if err != nil || preview.PaymentCount != 1 || preview.Count != n || preview.Total != p.Amount {
+				t.Fatalf("%+v %v", preview, err)
+			}
+			exp, err := exports.Create(ctx, onBank, sel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			name, data, err := exports.File(ctx, exp.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reg, errs, err := sberregistry.Parse(name, data)
+			if err != nil || len(errs) > 0 || len(reg.Payments) != n || reg.TotalAmount != 10051 || reg.Payments[n-1].AccountNum != target.Number {
+				t.Fatalf("реестр %+v %v %v", reg, errs, err)
+			}
+			if n == 2 && (reg.Payments[0].Amount != 7526 || reg.Payments[1].Amount != 2525 || reg.Payments[0].AccountNum != acc.Number || reg.Payments[0].ExternalID == reg.Payments[1].ExternalID) {
+				t.Fatal("разделение платежа")
+			}
+			active, err := in.Get(ctx, p.ID)
+			if err != nil || active.TransferID == nil {
+				t.Fatal(err)
+			}
+			if err = in.CancelTransfer(ctx, *active.TransferID, admin); err != nil {
+				t.Fatal(err)
+			}
+			restored, err := in.Get(ctx, p.ID)
+			if err != nil || *restored.AssignedBy != *p.AssignedBy {
+				t.Fatal("привязка", err)
+			}
+			v.UpdatedAt = restored.UpdatedAt
+			if err = in.Transfer(ctx, v, admin); err != nil {
+				t.Fatal(err)
+			}
+			_, after, err := exports.File(ctx, exp.ID)
+			if err != nil || string(after) != string(data) {
+				t.Fatal("изменился файл")
+			}
+			active, err = in.Get(ctx, p.ID)
+			if err != nil || active.ExportID == nil || *active.ExportID != exp.ID {
+				t.Fatal("потеря выгрузки", err)
+			}
+			if err = in.CancelTransfer(ctx, *active.TransferID, admin); err != nil {
+				t.Fatal(err)
+			}
+			if err = exports.Revoke(ctx, exp.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 }

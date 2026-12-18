@@ -42,12 +42,14 @@ type ExportSelection struct {
 
 // ExportPreview — что попадёт в реестр.
 type ExportPreview struct {
+	PaymentCount   int     `json:"payment_count"`
 	Count          int     `json:"count"`
 	Total          float64 `json:"total"`
 	BankAccountIDs []int64 `json:"bank_account_ids"`
 }
 
 type exportRow struct {
+	OperationID   int64
 	ID            int64
 	BankAccountID int64
 	Date          time.Time
@@ -101,12 +103,9 @@ func selectRows(ctx context.Context, q querier, f model.IncomingPaymentFilter, s
 	if ids == nil {
 		ids = []int64{}
 	}
-	sql := `SELECT id, bank_account_id, payment_date, payment_time::text, round(amount * 100)::bigint, payer_name,
-	               (SELECT a.number FROM personal_accounts a WHERE a.id = personal_account_id),
-	               (SELECT b.address FROM personal_accounts a JOIN premises pr ON pr.id = a.premises_id JOIN buildings b ON b.id = pr.building_id WHERE a.id = personal_account_id),
-	               (SELECT pr.kind FROM personal_accounts a JOIN premises pr ON pr.id = a.premises_id WHERE a.id = personal_account_id),
-	               (SELECT pr.number FROM personal_accounts a JOIN premises pr ON pr.id = a.premises_id WHERE a.id = personal_account_id)
-	          FROM incoming_payments
+	sql := `WITH selected AS (
+ SELECT id,bank_account_id,payment_date,payment_time,amount,payer_name,personal_account_id,transfer_id
+  FROM incoming_payments
 	         WHERE ` + incomingWhere + `
 	           AND registry_id IS NULL AND personal_account_id IS NOT NULL AND export_id IS NULL
 	           AND (($19::text = 'ids') = (id = ANY($20::bigint[])))
@@ -114,6 +113,21 @@ func selectRows(ctx context.Context, q querier, f model.IncomingPaymentFilter, s
 	if lock {
 		sql += ` FOR UPDATE`
 	}
+	// Дополнительной строке выделен диапазон 800…; 900… занят корректировками.
+	sql += `)
+ SELECT p.id,p.bank_account_id,p.payment_date,p.payment_time::text,
+ round(part.amount*100)::bigint,p.payer_name,a.number,b.address,pr.kind,pr.number,
+ part.operation_id, p.transfer_id IS NOT NULL AND t.id IS NULL
+ FROM selected p LEFT JOIN payment_transfers t ON t.id=p.transfer_id
+ CROSS JOIN LATERAL (
+ SELECT p.personal_account_id AS account_id,p.id AS operation_id,
+ CASE WHEN t.amount<t.original_amount THEN p.amount-t.amount ELSE p.amount END AS amount
+ UNION ALL
+ SELECT t.target_id,800000000000+t.id,t.amount WHERE t.amount<t.original_amount
+ ) part
+ JOIN personal_accounts a ON a.id=part.account_id
+ JOIN premises pr ON pr.id=a.premises_id JOIN buildings b ON b.id=pr.building_id
+ ORDER BY p.payment_date,p.payment_time NULLS FIRST,p.id,part.operation_id`
 	args := append(incomingArgs(f, maxExportRows+1, 0), sel.Mode, ids)
 	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
@@ -123,8 +137,12 @@ func selectRows(ctx context.Context, q querier, f model.IncomingPaymentFilter, s
 	var out []exportRow
 	for rows.Next() {
 		var r exportRow
-		if err := rows.Scan(&r.ID, &r.BankAccountID, &r.Date, &r.Time, &r.Kopecks, &r.PayerName, &r.AccountNumber, &r.Address, &r.PremisesKind, &r.PremisesNo); err != nil {
+		var stale bool
+		if err := rows.Scan(&r.ID, &r.BankAccountID, &r.Date, &r.Time, &r.Kopecks, &r.PayerName, &r.AccountNumber, &r.Address, &r.PremisesKind, &r.PremisesNo, &r.OperationID, &stale); err != nil {
 			return nil, mapErr(err)
+		}
+		if stale {
+			return nil, &Error{ErrConflict, "selection changed: payment transfer"}
 		}
 		out = append(out, r)
 	}
@@ -141,6 +159,9 @@ func (s *PaymentExports) Preview(ctx context.Context, f model.IncomingPaymentFil
 	var kopecks int64
 	seen := map[int64]bool{}
 	for _, r := range rows {
+		if r.ID == r.OperationID {
+			p.PaymentCount++
+		}
 		kopecks += r.Kopecks
 		if !seen[r.BankAccountID] {
 			seen[r.BankAccountID] = true
@@ -235,12 +256,14 @@ func (s *PaymentExports) Create(ctx context.Context, f model.IncomingPaymentFilt
 	ids := make([]int64, 0, len(rows))
 	var kopecks int64
 	for _, r := range rows {
-		row := sberexport.Row{ID: r.ID, Date: r.Date, Amount: r.Kopecks, PayerName: r.PayerName, AccountNumber: r.AccountNumber, Address: r.address()}
+		row := sberexport.Row{ID: r.OperationID, Date: r.Date, Amount: r.Kopecks, PayerName: r.PayerName, AccountNumber: r.AccountNumber, Address: r.address()}
 		if r.Time != nil {
 			row.Time = *r.Time
 		}
 		reg.Rows = append(reg.Rows, row)
-		ids = append(ids, r.ID)
+		if r.ID == r.OperationID {
+			ids = append(ids, r.ID)
+		}
 		kopecks += r.Kopecks
 	}
 	data, err := reg.Build()

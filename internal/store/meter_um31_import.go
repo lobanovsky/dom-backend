@@ -26,6 +26,7 @@ type um31Meter struct {
 	PremisesNumber        string
 	Kind                  string
 	ManualReadingRequired bool
+	Broken                bool
 }
 
 type um31History struct {
@@ -54,8 +55,44 @@ func (s *MeterReadings) ImportUM31Readings(ctx context.Context, buildingID int64
 		return result, &Error{ErrNotFound, "building not found"}
 	}
 
-	period := rows[0].ReadingDate.FirstOfMonth()
+	meters := make(map[string]um31Meter)
+	rowsDB, err := tx.Query(ctx, `SELECT m.id, m.serial_number, m.tariffs, m.coefficient, m.premises_id, COALESCE(p.number,''), COALESCE(p.kind,''), m.manual_reading_required,m.broken
+		FROM meters m LEFT JOIN premises p ON p.id=m.premises_id
+		WHERE m.resource='electricity' AND m.deleted_at IS NULL
+		  AND (m.building_id=$1 OR p.building_id=$1)
+		  AND m.installed_at <= CURRENT_DATE AND (m.removed_at IS NULL OR m.removed_at >= CURRENT_DATE)
+		FOR UPDATE OF m`, buildingID)
+	if err != nil {
+		return result, mapErr(err)
+	}
+	for rowsDB.Next() {
+		var m um31Meter
+		if err := rowsDB.Scan(&m.ID, &m.Serial, &m.Tariffs, &m.Coefficient, &m.PremisesID, &m.PremisesNumber, &m.Kind, &m.ManualReadingRequired, &m.Broken); err != nil {
+			rowsDB.Close()
+			return result, mapErr(err)
+		}
+		meters[m.Serial] = m
+	}
+	if err := rowsDB.Err(); err != nil {
+		rowsDB.Close()
+		return result, mapErr(err)
+	}
+	rowsDB.Close()
+	// Дата сломанного счётчика не должна менять месяц или дату расчёта остальных.
 	readingDate := rows[0].ReadingDate
+	usable := make([]model.UM31ReadingImportRow, 0, len(rows))
+	for _, row := range rows {
+		if meters[row.Serial].Broken {
+			result.SkippedBroken++
+			continue
+		}
+		usable = append(usable, row)
+	}
+	rows = usable
+	if len(rows) > 0 {
+		readingDate = rows[0].ReadingDate
+	}
+	period := readingDate.FirstOfMonth()
 	var importRunID int64
 	if err := tx.QueryRow(ctx, `INSERT INTO meter_reading_import_runs (building_id, resource, import_format, file_name, period, result, issues)
 		VALUES ($1,'electricity','um31',$2,$3,'{}'::jsonb,'[]'::jsonb) RETURNING id`, buildingID, fileName, period).Scan(&importRunID); err != nil {
@@ -72,32 +109,13 @@ func (s *MeterReadings) ImportUM31Readings(ctx context.Context, buildingID int64
 		fileMeters[row.Serial] = row
 	}
 
-	meters := make(map[string]um31Meter)
-	rowsDB, err := tx.Query(ctx, `SELECT m.id, m.serial_number, m.tariffs, m.coefficient, m.premises_id, COALESCE(p.number,''), COALESCE(p.kind,''), m.manual_reading_required
-		FROM meters m LEFT JOIN premises p ON p.id=m.premises_id
-		WHERE m.resource='electricity' AND m.deleted_at IS NULL
-		  AND (m.building_id=$1 OR p.building_id=$1)
-		  AND m.installed_at <= CURRENT_DATE AND (m.removed_at IS NULL OR m.removed_at >= CURRENT_DATE)
-		FOR UPDATE OF m`, buildingID)
-	if err != nil {
-		return result, mapErr(err)
-	}
-	for rowsDB.Next() {
-		var m um31Meter
-		if err := rowsDB.Scan(&m.ID, &m.Serial, &m.Tariffs, &m.Coefficient, &m.PremisesID, &m.PremisesNumber, &m.Kind, &m.ManualReadingRequired); err != nil {
-			rowsDB.Close()
-			return result, mapErr(err)
-		}
-		meters[m.Serial] = m
-	}
-	if err := rowsDB.Err(); err != nil {
-		rowsDB.Close()
-		return result, mapErr(err)
-	}
-	rowsDB.Close()
 	for _, parseErr := range parseErrors {
 		if parseErr.Serial != "" {
 			meter, exists := meters[parseErr.Serial]
+			if meter.Broken {
+				result.SkippedBroken++
+				continue
+			}
 			if !exists || meter.ManualReadingRequired {
 				continue
 			}
@@ -202,7 +220,7 @@ func (s *MeterReadings) ImportUM31Readings(ctx context.Context, buildingID int64
 	}
 
 	for _, m := range meters {
-		if m.ManualReadingRequired {
+		if len(rows) == 0 || m.Broken || m.ManualReadingRequired {
 			continue
 		}
 		if _, found := fileMeters[m.Serial]; found {

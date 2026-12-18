@@ -36,7 +36,7 @@ func (s *MeterReadings) ImportPulsarReadings(ctx context.Context, buildingID int
 	}
 
 	meters := make(map[string]um31Meter)
-	rowsDB, err := tx.Query(ctx, `SELECT m.id, m.serial_number, m.resource, m.tariffs, m.coefficient, m.manual_reading_required, m.premises_id, COALESCE(p.number,''), COALESCE(p.kind,'')
+	rowsDB, err := tx.Query(ctx, `SELECT m.id, m.serial_number, m.resource, m.tariffs, m.coefficient, m.broken, m.manual_reading_required, m.premises_id, COALESCE(p.number,''), COALESCE(p.kind,'')
 		FROM meters m LEFT JOIN premises p ON p.id=m.premises_id
 		WHERE m.resource IN ('cold_water','hot_water') AND m.deleted_at IS NULL
 		  AND (m.building_id=$1 OR p.building_id=$1)
@@ -48,7 +48,7 @@ func (s *MeterReadings) ImportPulsarReadings(ctx context.Context, buildingID int
 	for rowsDB.Next() {
 		var m um31Meter
 		var resource string
-		if err := rowsDB.Scan(&m.ID, &m.Serial, &resource, &m.Tariffs, &m.Coefficient, &m.ManualReadingRequired, &m.PremisesID, &m.PremisesNumber, &m.Kind); err != nil {
+		if err := rowsDB.Scan(&m.ID, &m.Serial, &resource, &m.Tariffs, &m.Coefficient, &m.Broken, &m.ManualReadingRequired, &m.PremisesID, &m.PremisesNumber, &m.Kind); err != nil {
 			rowsDB.Close()
 			return result, mapErr(err)
 		}
@@ -63,6 +63,10 @@ func (s *MeterReadings) ImportPulsarReadings(ctx context.Context, buildingID int
 	for _, rowErr := range parseErrors {
 		if rowErr.Resource != "" {
 			meter, found := meters[pulsarMeterKey(rowErr.Resource, rowErr.Serial)]
+			if meter.Broken {
+				result.SkippedBroken++
+				continue
+			}
 			if !found || meter.ManualReadingRequired {
 				continue
 			}
@@ -89,6 +93,10 @@ func (s *MeterReadings) ImportPulsarReadings(ctx context.Context, buildingID int
 				continue
 			}
 			result.Issues = append(result.Issues, model.MeterImportIssue{Row: row.Row, Serial: row.Serial, Kind: "meter_not_active", Message: "Счётчик выведен из эксплуатации или ещё не введён; строка пропущена."})
+			continue
+		}
+		if m.Broken {
+			result.SkippedBroken++
 			continue
 		}
 		if m.ManualReadingRequired {

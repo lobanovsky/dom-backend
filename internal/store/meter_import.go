@@ -54,12 +54,17 @@ func importReading(ctx context.Context, tx pgx.Tx, buildingID int64, resource st
 	}
 
 	var meterID, meterPremises int64
+	var broken bool
 	var tariffs int
 	err = tx.QueryRow(ctx,
-		`SELECT id, COALESCE(premises_id, 0), tariffs FROM meters WHERE resource = $1 AND serial_number = $2 AND deleted_at IS NULL`,
-		resource, r.Serial).Scan(&meterID, &meterPremises, &tariffs)
+		`SELECT id, COALESCE(premises_id, 0), tariffs,broken FROM meters WHERE resource = $1 AND serial_number = $2 AND deleted_at IS NULL FOR UPDATE`,
+		resource, r.Serial).Scan(&meterID, &meterPremises, &tariffs, &broken)
 	switch {
 	case err == nil:
+		if broken {
+			res.SkippedBroken++
+			return nil
+		}
 		if meterPremises != premisesID {
 			return invalid(fmt.Sprintf("meter %q belongs to another premises", r.Serial))
 		}

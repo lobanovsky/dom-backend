@@ -56,6 +56,7 @@ type MeterReadingImportResult struct {
 	MetersCreated                 int                    `json:"meters_created"`
 	Readings                      int                    `json:"readings"`
 	EstimatedReadings             int                    `json:"estimated_readings"`
+	SkippedBroken                 int                    `json:"skipped_broken"`
 	SkippedExisting               int                    `json:"skipped_existing"`
 	SkippedNoHistory              int                    `json:"skipped_no_history"`
 	SkippedNoHistoryMeters        []string               `json:"skipped_no_history_meters,omitempty"`

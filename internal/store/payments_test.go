@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -191,7 +192,7 @@ func TestBankAccountsAndPayments(t *testing.T) {
 func TestRegistryImport(t *testing.T) {
 	ctx := context.Background()
 	pool := testPool(t)
-	org, err := NewOrganizations(pool).Create(ctx, model.Organization{Kind: "tsn", Name: "reg-test"})
+	org, err := NewOrganizations(pool).Create(ctx, model.Organization{Kind: "tsn", Name: "reg-test", INN: ptr("7701234567")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,6 +272,7 @@ func TestRegistryImport(t *testing.T) {
 		}
 		t.Cleanup(func() {
 			pool.Exec(ctx, `UPDATE incoming_payments SET transfer_id=NULL,personal_account_id=$2 WHERE id=$1`, p.ID, acc.ID)
+			pool.Exec(ctx, `DELETE FROM adjustment_registries WHERE transfer_id IN (SELECT id FROM payment_transfers WHERE payment_id=$1)`, p.ID)
 			pool.Exec(ctx, `DELETE FROM payment_transfers WHERE payment_id=$1`, p.ID)
 		})
 		st := NewIncomingPayments(pool)
@@ -294,8 +296,36 @@ func TestRegistryImport(t *testing.T) {
 			if err != nil || active.TransferID == nil {
 				t.Fatal(err)
 			}
+			adj := NewAdjustmentRegistries(pool)
+			first, err := adj.CreateTransfer(ctx, *active.TransferID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			again, err := adj.CreateTransfer(ctx, *active.TransferID)
+			if err != nil || again.ID != first.ID || first.Amount != amount || first.UploadedAt != nil {
+				t.Fatal("повторная корректировка", err)
+			}
+			_, data, err := adj.File(ctx, first.ID)
+			lines := strings.Split(strings.TrimSpace(string(data)), "\r\n")
+			if err != nil || len(lines) != 3 || !strings.HasPrefix(lines[2], "=2;0,00;0,00;0,00;") {
+				t.Fatal("итог файла", err)
+			}
+			debit, credit := strings.Split(lines[0], ";"), strings.Split(lines[1], ";")
+			sum := strings.ReplaceAll(fmt.Sprintf("%.2f", amount), ".", ",")
+			if debit[4] == credit[4] || debit[5] != acc.Number || credit[5] != target.Number || debit[9] != "-"+sum || credit[9] != sum {
+				t.Fatal("строки переноса")
+			}
+			if marked, err := adj.SetUploaded(ctx, first.ID, true); err != nil || marked.UploadedAt == nil {
+				t.Fatal(err)
+			}
+			if adj.Delete(ctx, first.ID) == nil {
+				t.Fatal("удаление переноса")
+			}
 			if err = st.CancelTransfer(ctx, *active.TransferID, user); err != nil {
 				t.Fatal(err)
+			}
+			if _, err := adj.CreateTransfer(ctx, *active.TransferID); err == nil {
+				t.Fatal("отменённый перенос")
 			}
 			p, err = st.Get(ctx, p.ID)
 			if err != nil || p.TransferID != nil || *p.PersonalAccountID != acc.ID {

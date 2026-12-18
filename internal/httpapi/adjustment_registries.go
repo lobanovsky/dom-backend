@@ -10,6 +10,8 @@ import (
 )
 
 type AdjustmentRegistryStore interface {
+	CreateTransfer(context.Context, int64) (model.AdjustmentRegistry, error)
+	SetUploaded(context.Context, int64, bool) (model.AdjustmentRegistry, error)
 	List(ctx context.Context, f model.AdjustmentRegistryFilter, limit, offset int) ([]model.AdjustmentRegistry, error)
 	Get(ctx context.Context, id int64) (model.AdjustmentRegistry, error)
 	File(ctx context.Context, id int64) (string, []byte, error)
@@ -23,6 +25,15 @@ type adjustmentRegistryHandlers struct{ s AdjustmentRegistryStore }
 
 func (h adjustmentRegistryHandlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/adjustment-registries", h.list)
+	mux.HandleFunc("POST /api/v1/payment-transfers/{id}/adjustment", h.change(func(ctx context.Context, id int64) (model.AdjustmentRegistry, error) {
+		return h.s.CreateTransfer(ctx, id)
+	}))
+	mux.HandleFunc("POST /api/v1/adjustment-registries/{id}/uploaded", h.change(func(ctx context.Context, id int64) (model.AdjustmentRegistry, error) {
+		return h.s.SetUploaded(ctx, id, true)
+	}))
+	mux.HandleFunc("POST /api/v1/adjustment-registries/{id}/unuploaded", h.change(func(ctx context.Context, id int64) (model.AdjustmentRegistry, error) {
+		return h.s.SetUploaded(ctx, id, false)
+	}))
 	mux.HandleFunc("POST /api/v1/adjustment-registries", h.create)
 	mux.HandleFunc("GET /api/v1/adjustment-registries/{id}", h.get)
 	mux.HandleFunc("GET /api/v1/adjustment-registries/{id}/file", h.file)
@@ -130,4 +141,23 @@ func (h adjustmentRegistryHandlers) remove(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h adjustmentRegistryHandlers) change(fn func(context.Context, int64) (model.AdjustmentRegistry, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !currentUser(r).IsAdmin() {
+			writeError(w, 403, "forbidden")
+			return
+		}
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		item, err := fn(r.Context(), id)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, item)
+	}
 }

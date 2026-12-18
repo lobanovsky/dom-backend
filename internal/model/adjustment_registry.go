@@ -6,10 +6,14 @@ import (
 	"time"
 )
 
-// AdjustmentRegistry — корректировочный реестр: файл Сбер-формата с одним условным платежом на лицевой счёт.
+// AdjustmentRegistry — корректировочный реестр: файл Сбер-формата с условным платежом или переносом.
 // Сам файл хранится в БД и отдаётся отдельным запросом. Поля с account_/premises_/building_ — из связанных записей (только чтение).
 type AdjustmentRegistry struct {
 	Meta
+	TransferID        *int64     `json:"transfer_id" db:"transfer_id"`
+	TargetNumber      *string    `json:"target_number" db:"target_number"`
+	UploadedAt        *time.Time `json:"uploaded_at" db:"uploaded_at"`
+	CancelledAt       *time.Time `json:"cancelled_at" db:"cancelled_at"`
 	BankAccountID     int64      `json:"bank_account_id" db:"bank_account_id"`
 	PersonalAccountID int64      `json:"personal_account_id" db:"personal_account_id"`
 	Number            int        `json:"number" db:"number"`

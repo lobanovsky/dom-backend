@@ -39,3 +39,11 @@ func TestBuildRoundTrip(t *testing.T) {
 		t.Errorf("payment 1 = %+v", got.Payments[1])
 	}
 }
+
+func TestNegativeMoney(t *testing.T) {
+	for k, want := range map[int64]string{-1: "-0,01", -100: "-1,00", -12345: "-123,45"} {
+		if got := money(k); got != want {
+			t.Errorf("%d: %s", k, got)
+		}
+	}
+}

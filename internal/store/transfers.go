@@ -10,9 +10,9 @@ import (
 )
 
 func (s *IncomingPayments) Transfers(ctx context.Context, id *int64, limit, offset int) ([]json.RawMessage, error) {
-	rows, err := s.pool.Query(ctx, `SELECT to_jsonb(t)||jsonb_build_object('author',u.username,'cancelled_user',c.username,'payment_date',p.payment_date,'external_id',p.external_id,'export_file_name',e.file_name)
+	rows, err := s.pool.Query(ctx, `SELECT to_jsonb(t)||jsonb_build_object('author',u.username,'cancelled_user',c.username,'payment_date',p.payment_date,'external_id',p.external_id,'export_file_name',e.file_name,'adjustment_id',a.id,'uploaded_at',a.uploaded_at)
  FROM payment_transfers t JOIN users u ON u.id=t.author_id LEFT JOIN users c ON c.id=t.cancelled_by
- JOIN incoming_payments p ON p.id=t.payment_id LEFT JOIN payment_exports e ON e.id=p.export_id WHERE ($1::bigint IS NULL OR t.payment_id=$1)
+ JOIN incoming_payments p ON p.id=t.payment_id LEFT JOIN adjustment_registries a ON a.transfer_id=t.id LEFT JOIN payment_exports e ON e.id=p.export_id WHERE ($1::bigint IS NULL OR t.payment_id=$1)
  ORDER BY t.id DESC LIMIT $2 OFFSET $3`, id, limit, offset)
 	if err != nil {
 		return nil, err

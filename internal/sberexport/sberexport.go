@@ -69,7 +69,12 @@ func (r Registry) Build() ([]byte, error) {
 }
 
 // money форматирует копейки как «123,45».
-func money(k int64) string { return fmt.Sprintf("%d,%02d", k/100, k%100) }
+func money(k int64) string {
+	if k < 0 {
+		return fmt.Sprintf("-%d,%02d", -(k / 100), -(k % 100))
+	}
+	return fmt.Sprintf("%d,%02d", k/100, k%100)
+}
 
 // clean убирает из текста символы, ломающие разметку файла.
 func clean(s string) string {

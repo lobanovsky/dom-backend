@@ -11,6 +11,7 @@ import (
 )
 
 type Deps struct {
+	Transfers                          TransferStore
 	Receipts                           *receipts.Archive
 	SendHotWaterReport                 func(context.Context, time.Time, []byte) error
 	Residents                          ResidentStore
@@ -90,6 +91,7 @@ func NewRouter(d Deps) http.Handler {
 		registerEldesAccess(mux, s, d.EldesReadToken)
 	}
 	api := http.NewServeMux()
+	registerTransfers(api, d.Transfers)
 	if d.Gate != nil {
 		gateHandlers{d.Gate}.registerAdmin(api)
 		phones, _ := d.Gate.(gatePassagePhones)

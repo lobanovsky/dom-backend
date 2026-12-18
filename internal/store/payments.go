@@ -15,7 +15,9 @@ func softDelete(ctx context.Context, pool *pgxpool.Pool, table string, id int64)
 	return checkDeleted(tag, err)
 }
 
-const incomingCols = `id, bank_account_id, registry_id, external_id, payment_date, payment_time, amount, commission,
+const incomingCols = `id, transfer_id,
+ (SELECT t.target_number FROM payment_transfers t WHERE t.id=incoming_payments.transfer_id) AS transfer_target,
+ (SELECT t.amount FROM payment_transfers t WHERE t.id=incoming_payments.transfer_id) AS transfer_amount, bank_account_id, registry_id, external_id, payment_date, payment_time, amount, commission,
 	payer_name, payer_inn, payer_account, payer_bik, payer_bank_name, doc_number, operation_type, purpose, comment,
 	personal_account_id, category_id, attention, raw_line, statement_id, dedup_key, assigned_by, rule_id, run_id, created_at, updated_at, deleted_at,
 	(SELECT r.name FROM payment_rules r WHERE r.id = rule_id) AS rule_name,
@@ -33,14 +35,14 @@ const incomingCols = `id, bank_account_id, registry_id, external_id, payment_dat
 // incomingWhere — условия списка входящих платежей (параметры $1-$11, $14-$18); общие для списка и отбора в выгрузку.
 const incomingWhere = `($1::bigint IS NULL OR bank_account_id = $1)
 		   AND ($2::bigint IS NULL OR registry_id = $2)
-		   AND ($3::bigint IS NULL OR personal_account_id = $3)
+		   AND ($3::bigint IS NULL OR personal_account_id = $3 OR transfer_id IN (SELECT id FROM payment_transfers WHERE target_id=$3))
 		   AND ($4::bigint IS NULL OR category_id = $4)
 		   AND ($5::date IS NULL OR payment_date >= $5)
 		   AND ($6::date IS NULL OR payment_date <= $6)
 		   AND ($7::numeric IS NULL OR amount >= $7)
 		   AND ($8::numeric IS NULL OR amount <= $8)
 		   AND ($9::text IS NULL
-		        OR concat_ws(' ', payer_name, purpose, comment, doc_number, external_id,
+		        OR concat_ws(' ', payer_name, purpose, comment, doc_number, external_id, (SELECT t.target_number FROM payment_transfers t WHERE t.id=incoming_payments.transfer_id),
 		                     (SELECT a.number FROM personal_accounts a WHERE a.id = personal_account_id)) ILIKE $9)
 		   AND (NOT $10 OR (personal_account_id IS NULL AND category_id IS NULL))
 		   AND (deleted_at IS NOT NULL) = $11
@@ -98,7 +100,7 @@ func (s *IncomingPayments) Update(ctx context.Context, id int64, in model.Incomi
 		        rule_id = CASE WHEN personal_account_id IS NOT DISTINCT FROM $16::bigint AND category_id IS NOT DISTINCT FROM $17::bigint THEN rule_id END,
 		        run_id = CASE WHEN personal_account_id IS NOT DISTINCT FROM $16::bigint AND category_id IS NOT DISTINCT FROM $17::bigint THEN run_id END,
 		        updated_at = now()
-		 WHERE id = $1 AND deleted_at IS NULL RETURNING `+incomingCols,
+		 WHERE id = $1 AND deleted_at IS NULL AND transfer_id IS NULL RETURNING `+incomingCols,
 		id, in.BankAccountID, in.PaymentDate, in.PaymentTime, in.Amount, in.Commission,
 		in.PayerName, in.PayerINN, in.PayerAccount, in.PayerBIK, in.PayerBankName, in.DocNumber,
 		in.OperationType, in.Purpose, in.Comment, in.PersonalAccountID, in.CategoryID, in.Attention))
@@ -110,7 +112,8 @@ func (s *IncomingPayments) Restore(ctx context.Context, id int64) (model.Incomin
 }
 
 func (s *IncomingPayments) Delete(ctx context.Context, id int64) error {
-	return softDelete(ctx, s.pool, "incoming_payments", id)
+	tag, err := s.pool.Exec(ctx, `UPDATE incoming_payments SET deleted_at=now(),updated_at=now() WHERE id=$1 AND deleted_at IS NULL AND transfer_id IS NULL`, id)
+	return checkDeleted(tag, err)
 }
 
 const outgoingCols = `id, bank_account_id, payment_date, amount, recipient_name, recipient_inn, recipient_account, recipient_bik,

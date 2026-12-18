@@ -39,6 +39,9 @@ func (c PaymentCategory) Validate() error {
 // лицевому счёту; платёж без лицевого счёта может иметь категорию. registry_id и external_id
 // заполняются при загрузке реестра, raw_line хранит исходную строку реестра.
 type IncomingPayment struct {
+	TransferID     *int64   `json:"transfer_id" db:"transfer_id"`
+	TransferTarget *string  `json:"transfer_target" db:"transfer_target"`
+	TransferAmount *float64 `json:"transfer_amount" db:"transfer_amount"`
 	Meta
 	BankAccountID     int64    `json:"bank_account_id" db:"bank_account_id"`
 	RegistryID        *int64   `json:"registry_id" db:"registry_id"`

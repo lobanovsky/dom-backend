@@ -277,6 +277,7 @@ func run(log *slog.Logger) error {
 			PaymentCategories:    store.NewPaymentCategories(pool),
 			PremisesKinds:        store.NewPremisesKinds(pool),
 			Kinships:             store.NewKinships(pool),
+			Transfers:            store.NewIncomingPayments(pool),
 			IncomingPayments:     store.NewIncomingPayments(pool),
 			OutgoingPayments:     store.NewOutgoingPayments(pool),
 			PremisesOwnerships:   ownerships,

@@ -373,14 +373,14 @@ func (s *Residents) Payments(ctx context.Context, person int64) ([]json.RawMessa
 		'account_number',a.number,
 		'account_purpose',a.purpose,
 		'account_status',a.status,
-		'payments_total',(SELECT count(*) FROM incoming_payments ip WHERE ip.personal_account_id=a.id AND ip.deleted_at IS NULL),
+		'payments_total',(SELECT count(*) FROM credited_payments ip WHERE ip.personal_account_id=a.id AND ip.deleted_at IS NULL),
 		'payments',COALESCE((
 			SELECT jsonb_agg(recent.payment ORDER BY recent.payment_date DESC,recent.payment_time DESC NULLS LAST,recent.id DESC)
 			FROM (
 				SELECT ip.id,ip.payment_date,ip.payment_time,
 					jsonb_build_object('payment_date',ip.payment_date,'payment_time',ip.payment_time,
 						'amount',ip.amount::float8,'payer_name',ip.payer_name,'purpose',ip.purpose) AS payment
-				FROM incoming_payments ip
+				FROM credited_payments ip
 				WHERE ip.personal_account_id=a.id AND ip.deleted_at IS NULL
 				ORDER BY ip.payment_date DESC,ip.payment_time DESC NULLS LAST,ip.id DESC
 				LIMIT 200

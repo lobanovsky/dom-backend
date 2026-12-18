@@ -254,6 +254,55 @@ func TestRegistryImport(t *testing.T) {
 			t.Errorf("payment link/raw: %+v", p)
 		}
 	}
+	t.Run("Перенос", func(t *testing.T) {
+		target, err := NewAccounts(pool).Create(ctx, model.Account{Number: "transfer-test", PremisesID: pr.ID, Purpose: "utilities", Status: "active", OpenedAt: date(2026, 1, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanup(t, pool, "personal_accounts", target.ID)
+		var user int64
+		if err := pool.QueryRow(ctx, `INSERT INTO users(username,password_hash,role) VALUES('transfer-test','unused','admin') RETURNING id`).Scan(&user); err != nil {
+			t.Fatal(err)
+		}
+		cleanup(t, pool, "users", user)
+		p := got[0]
+		if p.PersonalAccountID == nil {
+			p = got[1]
+		}
+		t.Cleanup(func() {
+			pool.Exec(ctx, `UPDATE incoming_payments SET transfer_id=NULL,personal_account_id=$2 WHERE id=$1`, p.ID, acc.ID)
+			pool.Exec(ctx, `DELETE FROM payment_transfers WHERE payment_id=$1`, p.ID)
+		})
+		st := NewIncomingPayments(pool)
+		for _, amount := range []float64{100.01, p.Amount} {
+			v := model.TransferInput{PaymentID: p.ID, SourceID: acc.ID, TargetID: target.ID, UpdatedAt: p.UpdatedAt, Amount: amount, Reason: "Тест"}
+			if err := st.Transfer(ctx, v, user); err != nil {
+				t.Fatal(err)
+			}
+			if st.Transfer(ctx, v, user) == nil || st.Delete(ctx, p.ID) == nil {
+				t.Fatal("повторный перенос или удаление")
+			}
+			var total, moved float64
+			if err := pool.QueryRow(ctx, `SELECT sum(amount),sum(amount) FILTER(WHERE personal_account_id=$2) FROM credited_payments WHERE id=$1`, p.ID, target.ID).Scan(&total, &moved); err != nil || total != p.Amount || moved != amount {
+				t.Fatalf("%v %v %v", err, total, moved)
+			}
+			rows, err := st.Transfers(ctx, &p.ID, 10, 0)
+			if err != nil || len(rows) == 0 {
+				t.Fatal(err)
+			}
+			active, err := st.Get(ctx, p.ID)
+			if err != nil || active.TransferID == nil {
+				t.Fatal(err)
+			}
+			if err = st.CancelTransfer(ctx, *active.TransferID, user); err != nil {
+				t.Fatal(err)
+			}
+			p, err = st.Get(ctx, p.ID)
+			if err != nil || p.TransferID != nil || *p.PersonalAccountID != acc.ID {
+				t.Fatal("отмена", err)
+			}
+		}
+	})
 	if got, err := NewIncomingPayments(pool).List(ctx, model.IncomingPaymentFilter{BankAccountID: &bank.ID, Q: ptr("reg-test-1")}, 50, 0); err != nil || len(got) != 1 {
 		t.Errorf("search by personal account number: %+v, err = %v", got, err)
 	}

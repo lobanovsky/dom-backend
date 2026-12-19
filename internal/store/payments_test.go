@@ -256,7 +256,7 @@ func TestRegistryImport(t *testing.T) {
 		}
 	}
 	t.Run("Перенос", func(t *testing.T) {
-		target, err := NewAccounts(pool).Create(ctx, model.Account{Number: "transfer-test", PremisesID: pr.ID, Purpose: "utilities", Status: "active", OpenedAt: date(2026, 1, 1)})
+		target, err := NewAccounts(pool).Create(ctx, model.Account{Number: "0000901234", PremisesID: pr.ID, Purpose: "utilities", Status: "active", OpenedAt: date(2026, 1, 1)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -274,6 +274,26 @@ func TestRegistryImport(t *testing.T) {
 			pool.Exec(ctx, `UPDATE incoming_payments SET transfer_id=NULL,personal_account_id=$2 WHERE id=$1`, p.ID, acc.ID)
 			pool.Exec(ctx, `DELETE FROM adjustment_registries WHERE transfer_id IN (SELECT id FROM payment_transfers WHERE payment_id=$1)`, p.ID)
 			pool.Exec(ctx, `DELETE FROM payment_transfers WHERE payment_id=$1`, p.ID)
+		})
+		t.Run("Фрагмент номера ЛС", func(t *testing.T) {
+			end, err := NewAccounts(pool).Create(ctx, model.Account{Number: "0000123490", PremisesID: pr.ID, Purpose: "utilities", Status: "active", OpenedAt: date(2026, 1, 1)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanup(t, pool, "personal_accounts", end.ID)
+			filter := model.AccountFilter{PremisesID: &pr.ID, Q: ptr("90"), Status: ptr("active"), Purpose: ptr("utilities")}
+			accounts := NewAccounts(pool)
+			if got, err := accounts.List(ctx, filter, 30, 0); err != nil || len(got) != 0 {
+				t.Fatal("поиск по началу", err)
+			}
+			filter.Contains = true
+			if got, err := accounts.List(ctx, filter, 30, 0); err != nil || len(got) != 2 || got[0].ID != end.ID || got[1].ID != target.ID {
+				t.Fatalf("поиск по фрагменту: %v %v", got, err)
+			}
+			filter.ExcludeID = &end.ID
+			if got, err := accounts.List(ctx, filter, 1, 0); err != nil || len(got) != 1 || got[0].ID != target.ID {
+				t.Fatal("исключение исходного счёта", err)
+			}
 		})
 		st := NewIncomingPayments(pool)
 		otherKR, err := NewAccounts(pool).Create(ctx, model.Account{Number: "reg-test-kr2", PremisesID: pr.ID, Purpose: "capital_repair", Status: "active", OpenedAt: date(2026, 1, 1)})

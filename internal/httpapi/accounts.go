@@ -28,11 +28,12 @@ func (h accountHandlers) register(mux *http.ServeMux) {
 }
 
 func (h accountHandlers) list(w http.ResponseWriter, r *http.Request) {
-	p, ok := parseList(w, r, []string{"premises_id", "exclude_id"}, []string{"number", "status", "purpose", "q"})
+	p, ok := parseListSpec(w, r, listSpec{Ints: []string{"premises_id", "exclude_id"}, Texts: []string{"number", "status", "purpose", "q"}, Bools: []string{"contains"}})
 	if !ok {
 		return
 	}
-	items, err := h.s.List(r.Context(), model.AccountFilter{
+	contains := p.Bool("contains")
+	items, err := h.s.List(r.Context(), model.AccountFilter{Contains: contains != nil && *contains,
 		Deleted:    p.Deleted,
 		ExcludeID:  p.Int("exclude_id"),
 		PremisesID: p.Int("premises_id"),

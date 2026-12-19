@@ -13,6 +13,10 @@ type Accounts struct{ pool *pgxpool.Pool }
 func NewAccounts(pool *pgxpool.Pool) *Accounts { return &Accounts{pool} }
 
 func (s *Accounts) List(ctx context.Context, f model.AccountFilter, limit, offset int) ([]model.Account, error) {
+	pattern := prefixPattern(f.Q)
+	if f.Contains {
+		pattern = likePattern(f.Q)
+	}
 	return collect[model.Account](s.pool.Query(ctx,
 		`SELECT id, number, premises_id, purpose, status, opened_at, closed_at, created_at, updated_at, deleted_at FROM personal_accounts
 		 WHERE ($1::bigint IS NULL OR premises_id = $1)
@@ -21,8 +25,9 @@ func (s *Accounts) List(ctx context.Context, f model.AccountFilter, limit, offse
 		   AND ($4::text IS NULL OR purpose = $4)
 		   AND ($5::text IS NULL OR number LIKE $5)
 		   AND (deleted_at IS NOT NULL) = $6
-		 AND ($9::bigint IS NULL OR id<>$9)
- ORDER BY id LIMIT $7 OFFSET $8`, f.PremisesID, f.Number, f.Status, f.Purpose, prefixPattern(f.Q), f.Deleted, limit, offset, f.ExcludeID))
+		   AND ($9::bigint IS NULL OR id<>$9)
+         ORDER BY CASE WHEN $10::boolean THEN right(number,length($11::text))=$11 END DESC, id
+         LIMIT $7 OFFSET $8`, f.PremisesID, f.Number, f.Status, f.Purpose, pattern, f.Deleted, limit, offset, f.ExcludeID, f.Contains, f.Q))
 }
 
 func (s *Accounts) Get(ctx context.Context, id int64) (model.Account, error) {

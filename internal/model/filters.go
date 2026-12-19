@@ -50,11 +50,12 @@ type ResidencyFilter struct {
 }
 
 type AccountFilter struct {
+	Contains   bool // поиск по фрагменту номера
 	ExcludeID  *int64
 	Deleted    bool // true — только удалённые (корзина), false — только действующие
 	PremisesID *int64
 	Number     *string
-	Q          *string // начало номера лицевого счёта (для поиска при вводе)
+	Q          *string // по умолчанию начало номера лицевого счёта
 	Status     *string
 	Purpose    *string
 }

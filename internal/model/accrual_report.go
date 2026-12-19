@@ -8,7 +8,8 @@ type AccrualLine struct {
 }
 
 type AccrualReport struct {
-	Lines      []AccrualLine `json:"lines"`
-	Cents      int64         `json:"cents"`
-	Incomplete int           `json:"incomplete"`
+	Preliminary bool          `json:"preliminary"`
+	Lines       []AccrualLine `json:"lines"`
+	Cents       int64         `json:"cents"`
+	Incomplete  int           `json:"incomplete"`
 }

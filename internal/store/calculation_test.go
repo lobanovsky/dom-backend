@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"dom-backend/internal/calc"
 	"dom-backend/internal/model"
@@ -182,4 +183,100 @@ func TestAccountCalculation(t *testing.T) {
 	if _, err := calculator.AccountCalculation(ctx, 0, date(2026, 10, 1)); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown account: %v", err)
 	}
+	t.Run("Фиксация", func(t *testing.T) {
+		var uid int64
+		if err := pool.QueryRow(ctx, `INSERT INTO users(username,password_hash,role) VALUES('billing-test','unused','admin') RETURNING id`).Scan(&uid); err != nil {
+			t.Fatal(err)
+		}
+		cleanup(t, pool, "users", uid)
+		t.Cleanup(func() {
+			for _, q := range []string{
+				`DELETE FROM billing_events WHERE run_id IN (SELECT id FROM billing_runs WHERE author_id=$1)`,
+				`DELETE FROM billing_calculations WHERE run_id IN (SELECT id FROM billing_runs WHERE author_id=$1)`,
+				`DELETE FROM billing_runs WHERE author_id=$1`} {
+				if _, e := pool.Exec(ctx, q, uid); e != nil {
+					t.Error(e)
+				}
+			}
+			pool.Exec(ctx, `DELETE FROM billing_periods WHERE building_id=$1`, b.ID)
+		})
+		run := func(req BillingRequest, fail bool) int64 {
+			t.Helper()
+			ids, e := calculator.QueueBilling(ctx, req, uid)
+			if e != nil || len(ids) != 1 {
+				t.Fatal(ids, e)
+			}
+			if _, e = calculator.QueueBilling(ctx, req, uid); e == nil {
+				t.Fatal("дубль задания")
+			}
+			if ok, e := calculator.processBilling(ctx); !ok || e != nil {
+				t.Fatal("выполнение", e)
+			}
+			var id int64
+			var failure *string
+			if e := pool.QueryRow(ctx, `SELECT period_id,failure FROM billing_runs WHERE id=$1 AND finished_at IS NOT NULL`, ids[0]).Scan(&id, &failure); e != nil || (failure != nil) != fail {
+				if failure != nil {
+					t.Log(*failure)
+				}
+				t.Fatal("статус", e)
+			}
+			return id
+		}
+		id := run(BillingRequest{Building: b.ID, Month: "2026-10", Action: "all"}, false)
+		d, e := calculator.BillingDetail(ctx, id)
+		if e != nil || len(d.Rows) != 2 || d.Rows[0].Cents != 492000 || d.Rows[0].Status != "ready" {
+			t.Fatalf("результат %v %+v", e, d.Rows)
+		}
+		if _, e := calculator.BillingPeriods(ctx); e != nil {
+			t.Fatal(e)
+		}
+		run(BillingRequest{Period: id, Action: "single", Account: a1.ID}, false)
+		history, e := calculator.BillingHistory(ctx, a1.ID, from.Time)
+		if e != nil || len(history) != 2 {
+			t.Fatal("история", e)
+		}
+		if _, e = pool.Exec(ctx, `UPDATE premises SET total_area=60 WHERE id=$1`, p1.ID); e != nil {
+			t.Fatal(e)
+		}
+		d, e = calculator.BillingDetail(ctx, id)
+		if e != nil || d.Rows[0].Status != "stale" || d.Rows[1].Status != "stale" {
+			t.Fatal("ОДН", e)
+		}
+		run(BillingRequest{Period: id, Action: "close"}, true)
+		run(BillingRequest{Period: id, Action: "errors"}, false)
+		run(BillingRequest{Period: id, Action: "close"}, false)
+		if _, e = calculator.QueueBilling(ctx, BillingRequest{Period: id, Action: "all"}, uid); e == nil {
+			t.Fatal("закрытый период")
+		}
+		if _, e = pool.Exec(ctx, `UPDATE premises SET total_area=65 WHERE id=$1`, p1.ID); e != nil {
+			t.Fatal(e)
+		}
+		saved, e := calculator.AccrualReport(ctx, b.ID, from, from, []int64{upkeep.ID})
+		if e != nil || saved.Preliminary || saved.Cents != 180000 {
+			t.Fatal(saved, e)
+		}
+		run(BillingRequest{Period: id, Action: "reopen", Reason: "Исправление площади"}, false)
+		id = run(BillingRequest{Building: b.ID, Month: "2026-11", Action: "all"}, false)
+		run(BillingRequest{Period: id, Action: "close"}, true)
+		_, e = pool.Exec(ctx, `WITH homes AS (
+ INSERT INTO premises(building_id,kind,number,total_area) SELECT $1,'apartment',i::text,50 FROM generate_series(101,600) i RETURNING id
+), accounts AS (
+ INSERT INTO personal_accounts(premises_id,number,purpose,opened_at) SELECT id,'load-'||id,'utilities','2026-01-01' FROM homes RETURNING id
+) INSERT INTO account_services(account_id,service_id,valid_from) SELECT id,$2,'2026-01-01' FROM accounts`, b.ID, upkeep.ID)
+		if e != nil {
+			t.Fatal(e)
+		}
+		start := time.Now()
+		id = run(BillingRequest{Building: b.ID, Month: "2026-12", Action: "all"}, false)
+		t.Log("502 счёта", time.Since(start))
+		d, e = calculator.BillingDetail(ctx, id)
+		if e != nil || len(d.Rows) != 502 {
+			t.Fatal(len(d.Rows), e)
+		}
+		for _, row := range d.Rows {
+			if strings.HasPrefix(row.Info.Number, "load-") && (row.Status != "ready" || row.Cents != 150000 || row.Version != 1) {
+				t.Fatalf("Массовый расчёт: %+v", row)
+			}
+		}
+	})
 }

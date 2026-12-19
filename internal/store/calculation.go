@@ -13,9 +13,16 @@ import (
 )
 
 // Calculator собирает из БД данные для расчёта стоимости услуг лицевого счёта за месяц (пакет calc) и считает его.
-type Calculator struct{ pool *pgxpool.Pool }
+type Calculator struct {
+	pool *pgxpool.Pool
+	db   interface {
+		queryer
+		QueryRow(context.Context, string, ...any) pgx.Row
+	}
+	snapshot *calc.Input
+}
 
-func NewCalculator(pool *pgxpool.Pool) *Calculator { return &Calculator{pool} }
+func NewCalculator(pool *pgxpool.Pool) *Calculator { return &Calculator{pool: pool, db: pool} }
 
 // meterCalcSelect — счётчик с показанием расчётного месяца ($1) и предыдущим показанием (период раньше). Если в месяце
 // несколько показаний (старые данные до привязки к месяцам), берётся последнее по дате.
@@ -48,7 +55,7 @@ func parseRat(s *string) *big.Rat {
 }
 
 func (c *Calculator) meters(ctx context.Context, period time.Time, cond string, args ...any) ([]calc.Meter, error) {
-	rows, err := c.pool.Query(ctx, meterCalcSelect+cond, append([]any{period}, args...)...)
+	rows, err := c.db.Query(ctx, meterCalcSelect+cond+" ORDER BY m.id", append([]any{period}, args...)...)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -95,7 +102,7 @@ func (c *Calculator) accountCalculation(ctx context.Context, accountID int64, pe
 	in := calc.Input{Period: first, AccountID: accountID, Services: map[int64]*calc.Service{}}
 	var premisesID, buildingID int64
 	var area *string
-	err := c.pool.QueryRow(ctx,
+	err := c.db.QueryRow(ctx,
 		`SELECT a.number, p.id, p.building_id, p.total_area::text FROM personal_accounts a JOIN premises p ON p.id = a.premises_id
 		 WHERE a.id = $1 AND a.deleted_at IS NULL`, accountID).Scan(&in.AccountNumber, &premisesID, &buildingID, &area)
 	if err != nil {
@@ -107,7 +114,7 @@ func (c *Calculator) accountCalculation(ctx context.Context, accountID int64, pe
 	in.Area = parseRat(area)
 
 	// Услуги, назначенные в любой день месяца (выключенные услуги не начисляются).
-	rows, err := c.pool.Query(ctx,
+	rows, err := c.db.Query(ctx,
 		`SELECT x.service_id, x.quantity::text FROM account_services x JOIN services s ON s.id = x.service_id
 		 WHERE x.account_id = $1 AND x.deleted_at IS NULL AND s.deleted_at IS NULL AND s.active
 		   AND x.valid_from <= $3 AND (x.valid_to IS NULL OR x.valid_to >= $2)
@@ -164,22 +171,25 @@ func (c *Calculator) accountCalculation(ctx context.Context, accountID int64, pe
 		}
 		// Расход делится между помещениями дома с этой услугой в месяце; помещение счёта учитывается всегда.
 		var base *string
-		err = c.pool.QueryRow(ctx,
+		err = c.db.QueryRow(ctx,
 			`SELECT sum(p.total_area)::text, count(*) FILTER (WHERE p.total_area IS NULL)
 			 FROM premises p WHERE p.deleted_at IS NULL AND p.building_id = $2 AND (p.id = $5 OR EXISTS (
 			   SELECT 1 FROM account_services x JOIN personal_accounts a ON a.id = x.account_id AND a.deleted_at IS NULL
-			   WHERE a.premises_id = p.id AND x.service_id = $1 AND x.deleted_at IS NULL AND x.valid_from <= $4 AND (x.valid_to IS NULL OR x.valid_to >= $3)))`,
+			   WHERE a.premises_id = p.id AND a.opened_at <= $4 AND (a.closed_at IS NULL OR a.closed_at >= $3) AND x.service_id = $1 AND x.deleted_at IS NULL AND x.valid_from <= $4 AND (x.valid_to IS NULL OR x.valid_to >= $3)))`,
 			s.ID, buildingID, first, last, premisesID).Scan(&base, &s.ShareNoArea)
 		if err != nil {
 			return calc.Result{}, mapErr(err)
 		}
 		s.ShareBase = parseRat(base)
 	}
+	if c.snapshot != nil {
+		*c.snapshot = in
+	}
 	return calc.Compute(in), nil
 }
 
 func (c *Calculator) loadServices(ctx context.Context, into map[int64]*calc.Service, ids []int64, first, last time.Time, buildingID int64) error {
-	rows, err := c.pool.Query(ctx,
+	rows, err := c.db.Query(ctx,
 		`SELECT s.id, s.name, COALESCE(s.receipt_name, ''), s.kind, s.unit, s.calc_method, s.position, COALESCE(s.meter_resource, ''), COALESCE(s.meter_tariff, 1),
 		        CASE WHEN s.calc_method = 'sum_prices' THEN NULL ELSE service_unit_price_on(s.id, $2)::text END,
 		        CASE WHEN s.calc_method = 'sum_prices' THEN NULL ELSE service_unit_price_on(s.id, $3)::text END,

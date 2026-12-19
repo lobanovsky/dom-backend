@@ -20,6 +20,9 @@ type calculationHandlers struct{ s CalculationStore }
 
 func (h calculationHandlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/accounts/{id}/calculation", h.account)
+	if s, ok := h.s.(BillingStore); ok {
+		registerBilling(mux, s)
+	}
 	if store, ok := h.s.(accrualReportStore); ok {
 		mux.HandleFunc("GET /api/v1/buildings/{id}/accrual-report", accrualReport(store))
 	}

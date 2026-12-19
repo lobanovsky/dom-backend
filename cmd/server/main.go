@@ -132,6 +132,8 @@ func run(log *slog.Logger) error {
 			}
 		}
 	}()
+	calculator := store.NewCalculator(pool)
+	go calculator.RunBilling(ctx, log)
 	accountServices := store.NewAccountServices(pool)
 	tariffs := store.NewTariffs(pool)
 	paymentRules := store.NewPaymentRules(pool)
@@ -256,7 +258,7 @@ func run(log *slog.Logger) error {
 			ServiceNorms:         store.NewServiceNorms(pool),
 			Tariffs:              tariffs,
 			TariffPrices:         store.NewTariffPrices(pool),
-			Calculator:           store.NewCalculator(pool),
+			Calculator:           calculator,
 			MeterReadingImporter: meterReadings,
 			Properties:           store.NewProperties(pool),
 			PaymentRegistries:    store.NewPaymentRegistries(pool),

@@ -1,0 +1,1 @@
+DROP TABLE billing_events,billing_lines,billing_calculations,billing_progress,billing_runs,billing_periods;

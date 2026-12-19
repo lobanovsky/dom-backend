@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func billingJSON(ctx context.Context, q queryer, sql string, args ...any) ([]json.RawMessage, error) {
+func queryJSONRows(ctx context.Context, q queryer, sql string, args ...any) ([]json.RawMessage, error) {
 	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
@@ -18,7 +18,7 @@ func billingJSON(ctx context.Context, q queryer, sql string, args ...any) ([]jso
 }
 
 func (c *Calculator) BillingPeriods(ctx context.Context) ([]json.RawMessage, error) {
-	return billingJSON(ctx, c.pool, `SELECT to_jsonb(p)||jsonb_build_object('building',coalesce(nullif(b.name,''),b.address),
+	return queryJSONRows(ctx, c.pool, `SELECT to_jsonb(p)||jsonb_build_object('building',coalesce(nullif(b.name,''),b.address),
  'accounts',count(c.id),'ready',count(c.id) FILTER(WHERE c.status='ready'),
  'cents',coalesce(sum(c.cents) FILTER(WHERE c.status='ready'),0),
  'run',(SELECT to_jsonb(r)||jsonb_build_object('processed',g.processed,'total',g.total,'author',u.username)
@@ -30,7 +30,7 @@ func (c *Calculator) BillingPeriods(ctx context.Context) ([]json.RawMessage, err
 }
 
 func (c *Calculator) BillingHistory(ctx context.Context, account int64, month time.Time) ([]json.RawMessage, error) {
-	return billingJSON(ctx, c.pool, `SELECT jsonb_build_object('id',c.id,'version',c.version,'period_id',p.id,
+	return queryJSONRows(ctx, c.pool, `SELECT jsonb_build_object('id',c.id,'version',c.version,'period_id',p.id,
  'closed',p.closed_at IS NOT NULL,'current',c.current_version,'author',u.username,'created_at',c.created_at,
  'reason',r.reason,'action',r.action,'status',c.status,'result',c.result,'info',c.snapshot->'info')
  FROM billing_calculations c JOIN billing_periods p ON p.id=c.period_id JOIN billing_runs r ON r.id=c.run_id
@@ -78,7 +78,7 @@ func (c *Calculator) BillingDetail(ctx context.Context, id int64) (BillingDetail
 	out.Month = j.Month.Format("2006-01")
 	out.Purpose = j.Purpose
 	out.Closed = j.Closed
-	out.Events, err = billingJSON(ctx, tx, `SELECT to_jsonb(r)||jsonb_build_object('author',u.username) FROM billing_runs r JOIN users u ON u.id=r.author_id WHERE period_id=$1 ORDER BY r.id DESC`, id)
+	out.Events, err = queryJSONRows(ctx, tx, `SELECT to_jsonb(r)||jsonb_build_object('author',u.username) FROM billing_runs r JOIN users u ON u.id=r.author_id WHERE period_id=$1 ORDER BY r.id DESC`, id)
 	if err != nil {
 		return out, err
 	}

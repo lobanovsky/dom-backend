@@ -103,6 +103,9 @@ func (h *residentHandlers) register(mux, admin *http.ServeMux) {
 	public.HandleFunc("POST /api/v1/resident/auth/set-password", h.redeem)
 	public.HandleFunc("POST /api/v1/resident/auth/login", h.login)
 	private := http.NewServeMux()
+	if s, ok := h.store.(adStore); ok {
+		registerAds(private, admin, s)
+	}
 	if h.requests != nil {
 		registerResidentRequests(private, admin, h.requests)
 	}

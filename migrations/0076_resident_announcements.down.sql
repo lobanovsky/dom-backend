@@ -1,0 +1,2 @@
+DROP VIEW announcement_board,announcement_members;
+DROP TABLE announcement_events,announcement_reports,announcement_views,announcements;

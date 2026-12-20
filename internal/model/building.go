@@ -7,8 +7,15 @@ import (
 
 var BuildingKinds = []string{"apartment_building", "parking", "common_premises", "other"}
 
+// PremisesArea — сумма известных площадей и число помещений без указанной площади.
+type PremisesArea struct {
+	Area    float64 `json:"area"`
+	Missing int     `json:"missing"`
+}
+
 // Building — дом, паркинг или помещения общего пользования.
 type Building struct {
+	PremisesAreas map[string]PremisesArea `json:"premises_areas,omitempty" db:"-"`
 	Meta
 	OrganizationID  int64    `json:"organization_id" db:"organization_id"`
 	Kind            string   `json:"kind" db:"kind"`

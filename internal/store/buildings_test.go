@@ -51,3 +51,36 @@ func TestBuildingName(t *testing.T) {
 		t.Errorf("restore with taken name: %v", err)
 	}
 }
+
+func TestBuildingAreas(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+	org, err := NewOrganizations(pool).Create(ctx, model.Organization{Kind: "tsn", Name: "areas-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanup(t, pool, "organizations", org.ID)
+	buildings := NewBuildings(pool)
+	b, err := buildings.Create(ctx, model.Building{Kind: "apartment_building", OrganizationID: org.ID, Address: "areas-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanup(t, pool, "buildings", b.ID)
+	empty, err := buildings.Get(ctx, b.ID)
+	if err != nil || len(empty.PremisesAreas) != 3 || empty.PremisesAreas["parking_space"].Area != 0 {
+		t.Fatal(empty.PremisesAreas, err)
+	}
+	t.Cleanup(func() { pool.Exec(ctx, `DELETE FROM premises WHERE building_id=$1`, b.ID) })
+	_, err = pool.Exec(ctx, `INSERT INTO premises(building_id,kind,number,total_area,deleted_at) VALUES
+ ($1,'apartment','1',42.75,null),($1,'apartment','2',50.5,null),($1,'apartment','3',null,null),
+ ($1,'commercial','4',80,null),
+ ($1,'parking_space','6',12.25,null),($1,'parking_space','7',14,now())`, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := buildings.Get(ctx, b.ID)
+	a := got.PremisesAreas
+	if err != nil || len(a) != 3 || a["apartment"] != (model.PremisesArea{Area: 93.25, Missing: 1}) || a["commercial"].Area != 80 || a["parking_space"].Area != 12.25 {
+		t.Fatal(a, err)
+	}
+}

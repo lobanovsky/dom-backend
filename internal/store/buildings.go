@@ -22,8 +22,30 @@ func (s *Buildings) List(ctx context.Context, f model.BuildingFilter, limit, off
 }
 
 func (s *Buildings) Get(ctx context.Context, id int64) (model.Building, error) {
-	return one[model.Building](s.pool.Query(ctx,
-		`SELECT id, organization_id, kind, name, address, cadastral_number, floors, entrances, total_area, year_built, created_at, updated_at, deleted_at FROM buildings WHERE id = $1`, id))
+	type detail struct {
+		model.Building
+		Areas map[string]model.PremisesArea `db:"areas"`
+	}
+	row, err := one[detail](s.pool.Query(ctx,
+		`SELECT id, organization_id, kind, name, address, cadastral_number, floors, entrances, total_area, year_built, created_at, updated_at, deleted_at,
+ (SELECT jsonb_object_agg(kind,jsonb_build_object('area',area,'missing',missing)) FROM (
+ SELECT kind, sum(total_area) AS area, count(*)-count(total_area) AS missing
+ FROM premises WHERE building_id=$1 AND deleted_at IS NULL
+ AND kind IN ('apartment','commercial','parking_space') GROUP BY kind
+ ) totals) AS areas FROM buildings WHERE id=$1`, id))
+	if err != nil {
+		return model.Building{}, err
+	}
+	if row.Areas == nil {
+		row.Areas = make(map[string]model.PremisesArea)
+	}
+	for _, kind := range []string{"apartment", "commercial", "parking_space"} {
+		if _, ok := row.Areas[kind]; !ok {
+			row.Areas[kind] = model.PremisesArea{}
+		}
+	}
+	row.Building.PremisesAreas = row.Areas
+	return row.Building, nil
 }
 
 func (s *Buildings) Create(ctx context.Context, in model.Building) (model.Building, error) {

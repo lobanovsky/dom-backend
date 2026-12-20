@@ -78,7 +78,7 @@ const adAccess = ` ($2::boolean OR (a.deleted_at IS NULL AND EXISTS(SELECT FROM 
  AND (a.person_id=$1 OR a.status='active')))`
 
 func (s *Residents) Ads(ctx context.Context, q AdQuery) ([]json.RawMessage, error) {
-	return queryJSONRows(ctx, s.pool, `SELECT a.content || jsonb_build_object('id',a.id,'building_id',a.building_id,'address',b.address,'mine',a.person_id=$1,
+	return queryJSONRows(ctx, s.pool, `SELECT a.content || CASE WHEN $2::boolean THEN '{}'::jsonb ELSE a.contacts END || jsonb_build_object('id',a.id,'building_id',a.building_id,'address',b.address,'mine',a.person_id=$1,
  'published_at',a.published_at,'expires_at',a.expires_at,'status',a.status,'hidden_reason',a.hidden_reason,
  'views',CASE WHEN $2 OR a.person_id=$1 THEN (SELECT count(*) FROM announcement_views WHERE announcement_id=a.id) END)
  || CASE WHEN $2 THEN jsonb_build_object('author',concat_ws(' ',f.last_name,f.first_name,f.middle_name),
@@ -166,6 +166,11 @@ func (s *Residents) ChangeAd(ctx context.Context, q AdQuery, v AdInput) (any, er
 		}
 	case "create":
 		e = tx.QueryRow(ctx, `INSERT INTO announcements(person_id,building_id,content,contacts) VALUES($1,$2,$3,$4) RETURNING id`, q.Person, v.Building, v.Announcement, v.AdContacts).Scan(&q.ID)
+		if e == nil {
+			exec(`INSERT INTO max_notification_outbox(event_type,entity_id,payload)
+ VALUES ('resident_announcement',$1::bigint,jsonb_build_object('announcement_id',$1::bigint,
+ 'title',$2::text,'resident_name',$3::text,'description',$4::text))`, q.ID, v.Title, v.Name, v.Description)
+		}
 	case "delete":
 		exec(`UPDATE announcements SET deleted_at=now() WHERE id=$1`, q.ID)
 	case "edit", "withdraw", "publish", "renew":

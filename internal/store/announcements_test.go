@@ -65,9 +65,15 @@ func TestAnnouncements(t *testing.T) {
 	}
 	q.ID = res.(map[string]int64)["id"]
 	cleanup(t, pool, "announcements", q.ID)
+	cleanEvent := func(id int64) {
+		t.Cleanup(func() {
+			pool.Exec(ctx, `DELETE FROM max_notification_outbox WHERE entity_id=$1 AND event_type='resident_announcement'`, id)
+		})
+	}
+	cleanEvent(q.ID)
 	s := NewResidents(pool)
 	rows, e := s.Ads(ctx, q)
-	if e != nil || len(rows) != 1 || strings.Contains(string(rows[0]), "1234567") {
+	if e != nil || len(rows) != 1 || !strings.Contains(string(rows[0]), "1234567") {
 		t.Fatal(e)
 	}
 	outsider := AdQuery{Person: -1, ID: q.ID, Action: "contacts"}
@@ -136,10 +142,15 @@ func TestAnnouncements(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		cleanEvent(another.(map[string]int64)["id"])
 		cleanup(t, pool, "announcements", another.(map[string]int64)["id"])
 	}
 	if _, err := s.ChangeAd(ctx, AdQuery{Action: "create", Person: person.ID}, input); !errors.Is(err, ErrInvalid) {
 		t.Fatal("Лимит публикаций", err)
+	}
+	var count int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM max_notification_outbox WHERE entity_id=$1 AND event_type='resident_announcement' AND payload->>'title'=$2 AND NOT (payload ? 'phone')`, q.ID, input.Title).Scan(&count); err != nil || count != 1 {
+		t.Fatal(count, err)
 	}
 	change("delete", false)
 }

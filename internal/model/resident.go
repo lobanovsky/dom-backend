@@ -11,6 +11,7 @@ type ResidentAccount struct {
 }
 
 type ResidentProperty struct {
+	PaperReceipt bool `json:"paper_receipt" db:"paper_receipt"`
 	Premises
 	OwnedSince Date   `json:"-" db:"owned_since"`
 	Address    string `json:"address" db:"address"`
@@ -107,4 +108,14 @@ type ResidentUsage struct {
 	Entered      int64 `json:"entered"`
 	Never        int64 `json:"never"`
 	MissingEmail int64 `json:"missing_email"`
+}
+
+// PaperProperty — помещение для выбора и комплектации печатных квитанций.
+type PaperProperty struct {
+	ID           int64    `json:"id" db:"id"`
+	Kind         string   `json:"kind" db:"kind"`
+	Number       string   `json:"number" db:"number"`
+	PaperReceipt bool     `json:"paper_receipt" db:"paper_receipt"`
+	Utilities    []string `json:"-" db:"utilities"`
+	Capital      []string `json:"-" db:"capital"`
 }

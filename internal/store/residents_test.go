@@ -47,6 +47,39 @@ func TestResidentLifecycleAndIsolation(t *testing.T) {
 		t.Fatal(e)
 	}
 	cleanup(t, pool, "ownerships", o.ID)
+	t.Run("Бумажные квитанции", func(t *testing.T) {
+		if err := s.SetPaperReceipt(ctx, other.ID, p.ID, true); !errors.Is(err, ErrNotFound) {
+			t.Fatal("Чужое помещение", err)
+		}
+		if err := s.SetPaperReceipt(ctx, person.ID, p.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		props, err := s.Properties(ctx, person.ID)
+		if err != nil || len(props) != 1 || !props[0].PaperReceipt {
+			t.Fatal(props, err)
+		}
+		for _, item := range [][2]string{{"commercial", "1"}, {"parking_space", "1"}, {"apartment", "10"}, {"apartment", "2"}} {
+			x, err := NewPremisesStore(pool).Create(ctx, model.Premises{BuildingID: b.ID, Kind: item[0], Number: item[1]})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanup(t, pool, "premises", x.ID)
+			if err = s.SetPaperReceipt(ctx, 0, x.ID, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		items, err := s.PaperProperties(ctx, b.ID, true)
+		if err != nil || len(items) != 5 || items[0].ID != p.ID || items[1].Number != "2" || items[2].Number != "10" || items[3].Kind != "parking_space" || items[4].Kind != "commercial" {
+			t.Fatal(items, err)
+		}
+		if err = s.SetPaperReceipt(ctx, 0, p.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		items, err = s.PaperProperties(ctx, b.ID, true)
+		if err != nil || len(items) != 4 {
+			t.Fatal(items, err)
+		}
+	})
 	m, e := NewMeters(pool).Create(ctx, model.Meter{PremisesID: &p.ID, Resource: "cold_water", Tariffs: 1, SerialNumber: "resident-test", Coefficient: 1, InstalledAt: date(2020, 1, 1), InitialT1: 100})
 	if e != nil {
 		t.Fatal(e)

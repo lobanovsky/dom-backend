@@ -9,6 +9,7 @@ import (
 )
 
 type mailingStore interface {
+	MailingDetails(context.Context, int64) (store.MailingDetails, error)
 	Mailing(context.Context, int64, store.Mailing, bool) (store.MailingAudience, error)
 	Mailings(context.Context) ([]json.RawMessage, error)
 }
@@ -26,6 +27,22 @@ func registerMailings(mux *http.ServeMux, s mailingStore, enabled bool) {
 			return
 		}
 		writeJSON(w, 200, map[string]any{"items": rows, "enabled": enabled})
+	})
+	mux.HandleFunc("GET "+path+"/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !residentAdmin(w, r) {
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		detail, err := s.MailingDetails(r.Context(), id)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, detail)
 	})
 	for _, action := range []string{"preview", "send"} {
 		mux.HandleFunc("POST "+path+"/"+action, func(w http.ResponseWriter, r *http.Request) {

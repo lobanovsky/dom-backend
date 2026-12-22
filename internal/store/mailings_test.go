@@ -107,6 +107,13 @@ func TestMailing(t *testing.T) {
 	if called != 1 {
 		t.Fatal(called)
 	}
+	detail, err := s.MailingDetails(ctx, r.ID)
+	if err != nil || detail.Body != m.Body || len(detail.Recipients) != 1 || detail.Recipients[0] != "test@example.org" {
+		t.Fatalf("Неверные данные рассылки: %v", err)
+	}
+	if _, err = s.MailingDetails(ctx, -1); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
 	if _, e = s.Mailings(ctx); e != nil {
 		t.Fatal(e)
 	}

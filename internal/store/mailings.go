@@ -131,6 +131,20 @@ func (s *Residents) Mailings(ctx context.Context) ([]json.RawMessage, error) {
  GROUP BY m.id,u.username,b.id ORDER BY m.id DESC LIMIT 50`)
 }
 
+type MailingDetails struct {
+	Body       string   `json:"body"`
+	Recipients []string `json:"recipients"`
+}
+
+// Показываем адреса на момент создания рассылки, даже если собственники сменили email.
+func (s *Residents) MailingDetails(ctx context.Context, id int64) (MailingDetails, error) {
+	var result MailingDetails
+	err := s.pool.QueryRow(ctx, `SELECT m.body, ARRAY(
+ SELECT q.email FROM resident_mailing_queue q WHERE q.mailing_id=m.id ORDER BY q.email
+ ) FROM resident_mailings m WHERE m.id=$1`, id).Scan(&result.Body, &result.Recipients)
+	return result, mapErr(err)
+}
+
 // Независимая очередь не задерживает ссылки для входа в кабинет.
 func (s *Residents) FlushMailing(ctx context.Context, send func(context.Context, string, string, string) error) error {
 	tx, err := s.pool.Begin(ctx)

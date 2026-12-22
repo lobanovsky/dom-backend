@@ -180,6 +180,9 @@ func allowed(u model.User, method, path string) bool {
 	if u.Role == model.RoleGuard {
 		return gateGuardAllowed(method, path)
 	}
+	if path == "/api/v1/resident-mailings" || strings.HasPrefix(path, "/api/v1/resident-mailings/") {
+		return false
+	}
 	if path == "/api/v1/resident-announcements" || strings.HasPrefix(path, "/api/v1/resident-announcements/") {
 		return false
 	}

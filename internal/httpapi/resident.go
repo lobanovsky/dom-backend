@@ -157,6 +157,9 @@ func (h *residentHandlers) register(mux, admin *http.ServeMux) {
 		}
 		public.ServeHTTP(w, r)
 	}))
+	if s, ok := h.store.(mailingStore); ok {
+		registerMailings(admin, s, h.options.MailEnabled)
+	}
 	admin.HandleFunc("GET /api/v1/resident-access/usage", h.usage)
 	admin.HandleFunc("GET /api/v1/resident-access", h.listAccess)
 	admin.HandleFunc("GET /api/v1/resident-access/{id}", func(w http.ResponseWriter, r *http.Request) {

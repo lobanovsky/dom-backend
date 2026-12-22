@@ -6,6 +6,8 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"fmt"
+	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
@@ -88,6 +90,26 @@ func (c Config) Send(ctx context.Context, to, link, firstName, middleName string
 }
 
 func (c Config) sendMessage(ctx context.Context, recipients []string, msg []byte) error {
+	return c.deliver(ctx, append(append([]string(nil), recipients...), auditBCC), msg)
+}
+
+func (c Config) SendMailing(ctx context.Context, to, subject, body string) error {
+	if strings.ContainsAny(to+subject, "\r\n") {
+		return fmt.Errorf("invalid mailing header")
+	}
+	var msg strings.Builder
+	fmt.Fprintf(&msg, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n", c.From, to, mime.BEncoding.Encode("UTF-8", subject), time.Now().Format(time.RFC1123Z))
+	w := quotedprintable.NewWriter(&msg)
+	if _, err := w.Write([]byte(body)); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return c.deliver(ctx, []string{to}, []byte(msg.String()))
+}
+
+func (c Config) deliver(ctx context.Context, recipients []string, msg []byte) error {
 	host, _, err := net.SplitHostPort(c.Addr)
 	if err != nil {
 		return err
@@ -132,7 +154,7 @@ func (c Config) sendMessage(ctx context.Context, recipients []string, msg []byte
 	if err = client.Mail(c.From); err != nil {
 		return fmt.Errorf("SMTP envelope sender: %w", err)
 	}
-	for _, recipient := range append(append([]string(nil), recipients...), auditBCC) {
+	for _, recipient := range recipients {
 		if err = client.Rcpt(recipient); err != nil {
 			return fmt.Errorf("SMTP recipient: %w", err)
 		}

@@ -204,6 +204,20 @@ func run(log *slog.Logger) error {
 	residents := store.NewResidents(pool)
 	if residentConfig.Enabled() {
 		go func() {
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if e := residents.FlushMailing(ctx, residentConfig.SendMailing); e != nil && ctx.Err() == nil {
+						log.Error("Ошибка очереди рассылок")
+					}
+				}
+			}
+		}()
+		go func() {
 			ticker := time.NewTicker(5 * time.Second)
 			defer ticker.Stop()
 			for {

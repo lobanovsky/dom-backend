@@ -2,9 +2,11 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"dom-backend/internal/model"
 )
@@ -76,6 +78,27 @@ func TestAnnouncements(t *testing.T) {
 	if e != nil || len(rows) != 1 || !strings.Contains(string(rows[0]), "1234567") {
 		t.Fatal(e)
 	}
+	checkUnread := func(personID int64, want int) {
+		t.Helper()
+		n, err := s.UnreadAds(ctx, personID)
+		if err != nil || n != want {
+			t.Fatalf("Новых объявлений %d, ожидалось %d, ошибка %v", n, want, err)
+		}
+	}
+	checkUnread(person.ID, 1)
+	checkUnread(neighbor.ID, 1)
+	checkUnread(-1, 0)
+	var first struct {
+		Published time.Time `json:"published_at"`
+	}
+	if err := json.Unmarshal(rows[0], &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkAdsSeen(ctx, neighbor.ID, first.Published); err != nil {
+		t.Fatal(err)
+	}
+	checkUnread(neighbor.ID, 0)
+	checkUnread(person.ID, 1)
 	outsider := AdQuery{Person: -1, ID: q.ID, Action: "contacts"}
 	if _, e = s.ChangeAd(ctx, outsider, input); !errors.Is(e, ErrNotFound) {
 		t.Fatal(e)
@@ -94,7 +117,9 @@ func TestAnnouncements(t *testing.T) {
 	}
 	change("edit", false)
 	change("withdraw", false)
+	checkUnread(person.ID, 0)
 	change("publish", false)
+	checkUnread(neighbor.ID, 1)
 	change("renew", false)
 	input.Reason = "Спам"
 	other := AdQuery{Person: neighbor.ID, ID: q.ID}

@@ -7,9 +7,12 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type adStore interface {
+	UnreadAds(context.Context, int64) (int, error)
+	MarkAdsSeen(context.Context, int64, time.Time) error
 	Ads(context.Context, store.AdQuery) ([]json.RawMessage, error)
 	ChangeAd(context.Context, store.AdQuery, store.AdInput) (any, error)
 }
@@ -89,6 +92,32 @@ func registerAds(private, admin *http.ServeMux, s adStore) {
 		})
 	}
 	const path = "/api/v1/resident/announcements"
+	private.HandleFunc("GET "+path+"/unread", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		count, err := s.UnreadAds(r.Context(), residentAccount(r).PersonID)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]int{"count": count})
+	})
+	private.HandleFunc("POST "+path+"/seen", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Through time.Time `json:"through"`
+		}
+		if !decodeJSON(w, r, &input) {
+			return
+		}
+		if input.Through.IsZero() {
+			writeError(w, 400, "Укажите дату публикации")
+			return
+		}
+		if err := s.MarkAdsSeen(r.Context(), residentAccount(r).PersonID, input.Through); err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
 	const manage = "/api/v1/resident-announcements"
 	for _, p := range []string{"GET", "GET /{id}", "GET /{id}/contacts"} {
 		a := "list"

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -215,4 +216,22 @@ func (s *Residents) ChangeAd(ctx context.Context, q AdQuery, v AdInput) (any, er
 		return nil, mapErr(e)
 	}
 	return map[string]int64{"id": q.ID}, tx.Commit(ctx)
+}
+
+// Счётчик раздела не влияет на статистику просмотров отдельных карточек.
+func (s *Residents) UnreadAds(ctx context.Context, person int64) (int, error) {
+	var count int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM announcement_board a
+ JOIN announcement_members m ON m.building_id=a.building_id AND m.person_id=$1
+ WHERE a.status='active' AND a.published_at > coalesce(
+ (SELECT seen_through FROM announcement_reads WHERE person_id=$1), '-infinity'::timestamptz)`, person).Scan(&count)
+	return count, err
+}
+
+// Граница из загруженного списка сохраняет новые публикации, появившиеся за время запроса.
+func (s *Residents) MarkAdsSeen(ctx context.Context, person int64, through time.Time) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO announcement_reads(person_id,seen_through)
+ VALUES ($1,least($2::timestamptz,now()))
+ ON CONFLICT(person_id) DO UPDATE SET seen_through=greatest(announcement_reads.seen_through,excluded.seen_through)`, person, through)
+	return err
 }

@@ -704,3 +704,7 @@ Workflow `.github/workflows/build-and-deploy-backend.yml` запускается
 - `GET /api/v1/resident-mailings/{id}` возвращает сохранённый текст с подписью (body) и список адресов на момент создания рассылки (recipients). Для отсутствующей рассылки возвращает 404.
 - `POST /api/v1/resident-mailings/preview` принимает building_id, kinds (массив из apartment, parking_space, commercial), subject (до 180 символов), body (до 20 000 символов с подписью), request_id (UUID). Возвращает count, missing, duplicates и preview.
 - `POST /api/v1/resident-mailings/send` принимает те же поля и preview. Проверяет актуальность адресатов, сохраняет письмо и очередь в транзакции, возвращает дополнительно id. Повторный request_id отклоняется. Для отправки требуется почта личного кабинета. После ошибки SMTP очередь повторяет попытку через пять минут, всего до трёх попыток.
+
+### Счётчик объявлений в кабинете
+
+Миграция 0080 хранит границу просмотра по физлицу. `GET /api/v1/resident/announcements/unread` возвращает count активных объявлений доступных домов после этой границы, включая собственные. `POST /api/v1/resident/announcements/seen` принимает through в формате RFC 3339 из published_at первой записи общей ленты. Граница может только увеличиваться. Открытие раздела не меняет статистику просмотров карточек.

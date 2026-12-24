@@ -22,11 +22,15 @@ var (
 )
 
 type Archive struct {
-	dir     string
-	running chan struct{}
+	dir       string
+	running   chan struct{}
+	indexLock chan struct{}
+	indexes   map[string]cachedPages
 }
 
-func New(dir string) *Archive        { return &Archive{dir: dir, running: make(chan struct{}, 2)} }
+func New(dir string) *Archive {
+	return &Archive{dir: dir, running: make(chan struct{}, 2), indexLock: make(chan struct{}, 1), indexes: make(map[string]cachedPages)}
+}
 func ValidPeriod(period string) bool { return periodPattern.MatchString(period) }
 func Supported(kind string) bool     { return suffix(kind) != "" }
 

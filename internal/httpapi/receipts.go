@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"dom-backend/internal/model"
@@ -48,11 +49,11 @@ func registerReceipts(mux *http.ServeMux, archive *receipts.Archive, premises Pr
 	mux.HandleFunc("GET /api/v1/premises/{id}/receipt", handler(true))
 }
 
-func serveReceipt(w http.ResponseWriter, r *http.Request, archive *receipts.Archive, accounts PremisesAccountsStore, p model.Premises, period, disposition string) {
+func serveReceipt(w http.ResponseWriter, r *http.Request, archive *receipts.Archive, accounts PremisesAccountsStore, p model.Premises, period, disposition string) bool {
 	items, err := accounts.ListByPremises(r.Context(), p.ID, false)
 	if err != nil {
 		writeErr(w, err)
-		return
+		return false
 	}
 	numbers := [2]map[string]bool{{}, {}}
 	for _, a := range items {
@@ -65,7 +66,7 @@ func serveReceipt(w http.ResponseWriter, r *http.Request, archive *receipts.Arch
 	}
 	if len(numbers[0]) == 0 || len(numbers[1]) == 0 {
 		writeError(w, 404, "У помещения должны быть лицевые счета ЖКУ и капремонта")
-		return
+		return false
 	}
 	pdf, err := archive.PDF(r.Context(), p.Kind, period, numbers)
 	switch {
@@ -79,8 +80,10 @@ func serveReceipt(w http.ResponseWriter, r *http.Request, archive *receipts.Arch
 		name := "Квитанция-" + period + "-" + p.Kind + "-" + p.Number + ".pdf"
 		w.Header().Set("Content-Type", "application/pdf")
 		w.Header().Set("Content-Disposition", disposition+"; filename*=UTF-8''"+url.PathEscape(name))
-		_, _ = w.Write(pdf)
+		n, err := w.Write(pdf)
+		return err == nil && n == len(pdf)
 	}
+	return false
 }
 
 type residentReceiptHandlers struct {
@@ -89,7 +92,7 @@ type residentReceiptHandlers struct {
 	residents ResidentStore
 }
 
-func (h residentReceiptHandlers) latest(w http.ResponseWriter, r *http.Request) {
+func (h residentReceiptHandlers) document(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	id, ok := pathID(w, r)
 	if !ok {
@@ -112,19 +115,20 @@ func (h residentReceiptHandlers) latest(w http.ResponseWriter, r *http.Request) 
 		if len(months) == 0 {
 			break
 		}
-		periodStart, err := time.Parse("2006-01", months[0])
-		if err != nil {
-			writeErr(w, err)
-			return
+		period := r.URL.Query().Get("period")
+		if period == "" {
+			period = months[0]
 		}
-		if p.OwnedSince.IsZero() || p.OwnedSince.After(periodStart) {
+		if !slices.Contains(months, period) || !receiptAllowed(period, p.OwnedSince, time.Now()) {
 			continue
 		}
 		disposition := "inline"
 		if r.URL.Query().Get("download") == "1" {
 			disposition = "attachment"
 		}
-		serveReceipt(w, r, h.archive, h.accounts, p.Premises, months[0], disposition)
+		if serveReceipt(w, r, h.archive, h.accounts, p.Premises, period, disposition) && r.Method == http.MethodPost {
+			h.mark(r, id, period)
+		}
 		return
 	}
 	writeError(w, 404, "Квитанция недоступна")

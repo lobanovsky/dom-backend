@@ -72,6 +72,13 @@ func (f *residentFake) Properties(_ context.Context, id int64) ([]model.Resident
 	}
 	return []model.ResidentProperty{}, nil
 }
+func (f *residentFake) UnreadAds(_ context.Context, person int64) (int, error) {
+	if person != 7 {
+		return 0, store.ErrNotFound
+	}
+	return 2, nil
+}
+
 func TestResidentHTTPIsolation(t *testing.T) {
 	fake := &residentFake{}
 	handler := NewRouter(Deps{Residents: fake, ResidentOptions: ResidentOptions{MailEnabled: true, BaseURL: "https://lk.example.test"}})
@@ -105,6 +112,9 @@ func TestResidentHTTPIsolation(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
+			if c.path == "/api/v1/resident/me" && c.want == 200 && !strings.Contains(w.Body.String(), `"unread_announcements":2`) {
+				t.Fatal("Нет счётчика объявлений в профиле")
+			}
 			if w.Code != c.want {
 				t.Fatalf("got %d %s", w.Code, w.Body.String())
 			}

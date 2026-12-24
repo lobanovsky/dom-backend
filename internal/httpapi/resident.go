@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/mail"
 	"net/url"
@@ -367,7 +368,17 @@ func (h *residentHandlers) me(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, e)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"account": map[string]any{"email": a.Email}, "person": p})
+	profile := map[string]any{"account": map[string]any{"email": a.Email}, "person": p}
+	if counter, ok := h.store.(interface {
+		UnreadAds(context.Context, int64) (int, error)
+	}); ok {
+		if count, err := counter.UnreadAds(r.Context(), a.PersonID); err == nil {
+			profile["unread_announcements"] = count
+		} else {
+			slog.Warn("Не удалось получить счётчик объявлений", "error", err)
+		}
+	}
+	writeJSON(w, 200, profile)
 }
 func (h *residentHandlers) properties(w http.ResponseWriter, r *http.Request) {
 	v, e := h.store.Properties(r.Context(), residentAccount(r).PersonID)
